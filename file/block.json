@@ -1,0 +1,13 @@
+{
+  "id": "b654c38f-175e-49da-9ada-7ee3a0e05c3f",
+  "name": "File",
+  "icon": "📄",
+  "key": "file",
+  "api": 1,
+  "version": 1,
+  "names": true,
+  "options": {
+    "holds": { "of": { "text": "Text", "pdf": "PDFs", "image": "Pictures", "audio": "Audio", "video": "Video", "other": "Other files" }, "many": true }
+  },
+  "actions": ["fileChanged"]
+}

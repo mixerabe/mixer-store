@@ -1,0 +1,7 @@
+# Info
+
+What's said of an object, its block by the key `info`, at `<the object's id>/info`: what it is (`about`) and how agents work on it (`instructions`), each kept in its value while it says something, `{ "about": "…", "instructions": "…" }`. Mixer keeps what's said of a mix or a type itself; Info keeps it for an object, and writes it out for agents.
+
+Its action `write`, `{ "field": "about" or "instructions", "text" }`, says one: `text`, or, with no words in it (none, or spaces alone), nothing, taking it off. Then it writes every object's Info out for agents again, in the agents' folder (`MIXER_AGENTS`, as the engine gives it): every about into `always/objects.md`, each under its object's name, type, and id, and each instructions into a skill of its own, `skills/object-<its object's name>-<its id's first 8>.md`, whose first line says it's for work on that object. Those it wrote before go first, so an object deleted since is left out, and one renamed is named as it is now. So what's said is changed through `write` (acting on `<the object's id>/info`), never by setting Info's data, which wouldn't write it out.
+
+Its view has a field for each, What it is and How agents work on it, under its object's name and type. What's typed in one is kept half a second after typing stops, or as it's left, saying Saving…, Saved, or why it wasn't; and it stays as it's typed while what's said changes elsewhere. In its own window, What it is has the keyboard as it opens.

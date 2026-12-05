@@ -1,0 +1,1928 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  body { box-sizing: border-box; padding: 10px 8px; overflow: auto; font-size: 13px; line-height: 1.4; }
+  /* Its rows in one column, as wide as a note's or a task's text (68ch of 15px text) at most, centered: as a band
+     across the top of one, they stand over its text. */
+  #column { width: min(100%, 68ch + 30px); margin: 0 auto; font-size: 15px; }
+  #list, #add { font-size: 13px; }
+  #list { margin: 0; padding: 0; list-style: none; }
+  .row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 20px 24px; align-items: start; gap: 2px; border-radius: 6px; }
+  input, textarea { min-width: 0; box-sizing: border-box; height: 28px; padding: 0 7px; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; outline: none; }
+  textarea { display: block; width: 100%; padding: 5px 7px; line-height: 18px; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+  input::placeholder, textarea::placeholder { color: inherit; opacity: .36; }
+  /* Text written right to left reads so (its fields' dir is auto), starting where the others do, so the rows stay aligned. */
+  .name, textarea, .end { text-align: left; }
+  input:focus, textarea:focus { background: var(--mixer-fill); }
+  /* The field the keyboard's in is ringed too, as a button is: its fill alone is a field's under the pointer. */
+  textarea:focus-visible, .name:focus-visible, .date input:focus { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--mixer-ink) 45%, transparent); }
+  /* A name, dimmed in its text alone, so its field's fill is as a value's, and its placeholder dimmer still. */
+  .name { color: color-mix(in srgb, currentColor 62%, transparent); text-overflow: ellipsis; }
+  .name:focus, .name[aria-invalid="true"] { color: inherit; }
+  .name::placeholder { color: var(--mixer-ink, CanvasText); opacity: .36; }
+  .name[aria-invalid="true"], .date input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px #d70015; }
+  .said { grid-column: 2 / -1; margin: 0 0 4px; padding: 0 7px; font-size: 12px; color: #d70015; }
+  /* A date, or a date and time: its own field, as wide as it is; one due before now, not done, in red, saying how late. */
+  .date { justify-self: start; display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center; }
+  .date > * { grid-area: 1 / 1; }
+  .date .past { grid-area: 1 / 2; padding: 0 7px 0 8px; font-size: 12px; font-weight: 600; color: #d70015; white-space: nowrap; }
+  .date .past[hidden] { display: none; }
+  /* Its text starts where a text value's does: a digit's own room at its left (wider for a 1) takes the rest of the inset. */
+  .date input { width: auto; max-width: 100%; padding-left: 6px; font-variant-numeric: tabular-nums; }
+  .date input::-webkit-datetime-edit { padding: 0; }
+  .date input::-webkit-calendar-picker-indicator { margin-left: 4px; opacity: .45; cursor: pointer; }
+  /* An empty date, which the field would draw as today or as its pattern, says No date, dimmed, as other empty values are. */
+  .date .none { align-self: center; padding: 0 7px; pointer-events: none; opacity: .4; visibility: hidden; white-space: nowrap; }
+  .date input.empty:not(:focus) { color: transparent; }
+  /* Being filled in, it's dimmed until it's a whole date: WebKit would show today's, as though it were set. */
+  .date input.empty:focus { color: color-mix(in srgb, currentColor 45%, transparent); }
+  .date input.empty:not(:focus) + .none { visibility: visible; }
+  /* Typed year first ("2026-11-02"), its text is drawn over the field, which would read it month first. */
+  .date .typed { align-self: center; padding: 0 7px 0 6px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .date .typed[hidden] { display: none; }
+  .date.iso input, .date.iso input:focus { color: transparent; }
+  .date.iso input::-webkit-datetime-edit { opacity: 0; }
+  .date.iso input.empty:not(:focus) + .none { visibility: hidden; }
+  .late { color: #d70015; }
+  /* Yes or no: a box ticked or not. */
+  .check { justify-self: start; display: flex; align-items: center; height: 28px; padding: 0 7px; border-radius: 6px; }
+  .check input { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: currentColor; cursor: pointer; }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  button:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
+  /* A box with the keyboard on it is ringed as a field is, around it: a ring in its own 15px would be lost in its border. */
+  .check input:focus-visible { outline: none; }
+  .check:has(input:focus-visible) { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--mixer-ink) 45%, transparent); }
+  button:active { background: var(--mixer-line); }
+  .remove { display: grid; place-items: center; width: 24px; height: 24px; margin-top: 2px; padding: 0; opacity: 0; }
+  .change { height: 24px; margin-top: 2px; padding: 0 7px; font-size: 12px; opacity: 0; }
+  /* A row's handle, moving it up or down: dragged, or with the arrow keys; none when it's the only one. */
+  .grip { display: grid; place-items: center; width: 20px; height: 24px; margin-top: 2px; padding: 0; opacity: 0; cursor: grab; touch-action: none; }
+  .row:only-child .grip { visibility: hidden; }
+  .row.moving { background: var(--mixer-fill); box-shadow: 0 0 0 1px var(--mixer-line); }
+  .row.moving .grip { opacity: .55; }
+  body.moving, body.moving * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+  .row:focus-within .remove, .row:focus-within .grip, .remove:focus-visible, .grip:focus-visible { opacity: .55; }
+  /* Change and Add are words, so a little darker than the marks beside them, to be read. */
+  .row:focus-within .change, .row .change:focus-visible { opacity: .7; }
+  #add { margin-top: 4px; padding: 6px 7px; opacity: .6; }
+  /* Text, and, when it's a web address, its ↗ just after its last word, its text wrapping short of it. */
+  .text { position: relative; min-width: 0; }
+  .text.web textarea { padding-right: 31px; }
+  .end { position: absolute; top: 0; left: 0; width: 100%; box-sizing: border-box; padding: 5px 31px 5px 7px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; visibility: hidden; pointer-events: none; }
+  .end span { display: inline-block; width: 0; height: 18px; vertical-align: top; }
+  .open { position: absolute; display: grid; place-items: center; width: 24px; height: 24px; color: inherit; text-decoration: none; border-radius: 6px; opacity: .55; }
+  .open[hidden] { display: none; }
+  .open:hover { opacity: 1; background: var(--mixer-fill); }
+  .open:focus-visible { opacity: 1; outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
+  .pointer { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .link { flex: 0 1 auto; max-width: 100%; height: 24px; margin: 2px 0; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--mixer-fill); }
+  .link:hover { background: var(--mixer-line); }
+  .link[aria-disabled="true"] { cursor: default; opacity: .55; background: var(--mixer-fill); }
+  /* A list of pointers: its names, wrapping, each a chip with its ✕ in it, evenly apart, then its Add. */
+  .pointer.many { flex-wrap: wrap; gap: 0 4px; }
+  .chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 24px; margin: 2px 0; border-radius: 6px; background: var(--mixer-fill); }
+  .chip:has(.link:hover) { background: var(--mixer-line); }
+  .chip .link, .chip .link:hover, .chip .link[aria-disabled="true"] { margin: 0; padding: 0 2px 0 8px; background: none; }
+  /* With the keyboard on its name, the whole chip is ringed, its ✕ too: the name's own ring would cut into its text. */
+  .chip:has(.link:focus-visible) { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: 0; }
+  .chip .link:focus-visible { outline: none; }
+  /* Adding to them: those it has, as they are, and the field finding one more after them. */
+  .adding .chip { opacity: .7; }
+  .adding .chip .link { line-height: 24px; padding-right: 8px; cursor: default; }
+  .adding .chip .off { visibility: hidden; }
+  .adding .chip:has(.off) .link { padding-right: 2px; }
+  .adding .text, .adding > textarea { flex: 1 1 10em; min-width: 0; }
+  .off { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-right: 3px; padding: 0; border-radius: 4px; opacity: .45; }
+  /* What a field's text may be: other values this property has, or, after "@", objects to point at. */
+  .suggest { grid-column: 2 / -1; margin: 2px 0 4px; padding: 3px; list-style: none; border: 1px solid var(--mixer-line); border-radius: 8px; }
+  .suggest li { display: flex; gap: 6px; align-items: baseline; padding: 4px 7px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .suggest li[aria-selected="true"] { background: var(--mixer-fill); }
+  .suggest .what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .suggest .kind { flex: 0 2 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis; opacity: .5; font-size: 12px; }
+  .suggest .none { cursor: default; opacity: .5; }
+  /* A new property's name's: under its name, as wide as its names. */
+  .suggest.names { grid-column: 1 / -1; justify-self: start; min-width: min(100%, 15em); max-width: 100%; box-sizing: border-box; }
+  @media (hover: hover) {
+    input:hover, textarea:hover, .check:hover { background: var(--mixer-fill); }
+    .row:hover .remove, .row:hover .grip { opacity: .55; }
+    .row:hover .change { opacity: .7; }
+    .row .remove:hover, .row .change:hover, .row .grip:hover, #add:hover { opacity: 1; background: var(--mixer-fill); }
+    .off:hover { opacity: 1; background: var(--mixer-line); }
+  }
+  @media (hover: none) { .remove, .grip { opacity: .55; } .change { opacity: .7; } }
+  /* Narrow (a side tile), a pointer's Change and Add take room only while its row is pointed at or has the keyboard,
+     so what it points at isn't cut short for them. */
+  @media (max-width: 420px) and (hover: hover) {
+    .row:not(:hover):not(:focus-within) .pointer > .change { display: none; }
+  }
+</style>
+</head>
+<body>
+<main id="column">
+<ul id="list"></ul>
+<button id="add">+ Add a property</button>
+</main>
+<script>
+  // Properties, in order, each a name and a value, kept as its value, { "<name>": <its value>, … }, which finding reads.
+  // A value is drawn as what it is: text, wrapping, a web address with its ↗ opening it; a number, kept a number; a date
+  // ("2026-11-22"), its date's field, and a date and time ("2026-11-22T15:30"), its date and time's, either red when
+  // it's a Due before now and not done, as now changes too, saying beside it how many days late ("Late" today); yes or no (or, in a Done, the text "true" or "false", kept
+  // so till it's changed), a box; a list, its items with commas between them; and objects: a property pointing at them
+  // is kept as { "$links": "<its name>" }, so it keeps its place, the objects being this block's links by that name, in
+  // order. One is drawn as its name, as it is now, opening it, changed by its Change (or Backspace on it), and its Add
+  // making them two; more, their names so, each a chip taken off with its ✕ or Backspace, and
+  // its Add pointing at one more (emptied, its "@" pointing at its first): what's typed after an Add is searched for,
+  // "@" or not, and left with none chosen, the pointers are as they were; none (each taken off, or deleted, which takes
+  // its link with it), empty, what's typed in it finding an object to point at, "@" or not. Anything else (a date
+  // that's no day, 2026-13-40, too) is its text or JSON, kept as it is unless its field is changed; nothing (null) is
+  // drawn empty. A new property named as a date (Due) is a date, and one named Done a box, as its name is typed; the
+  // text it's given is kept a number when it's one (of 15 digits at most, so none is lost), yes or no when it's true or
+  // false, and, named as a list (Tags, Keywords, Labels), a list, its items with commas between them.
+  // A new property's name, as it's typed, is suggested from those of the other objects where its object is, and, but for its
+  // case, named as they name it ("status", Status), even once it's kept; empty, it's given the field most of them give
+  // it (a box for a Remote, a date), and, pointing at objects on most, its text finds one, "@" or not. Text typed in a value is kept a moment after the last key too, and
+  // as the page is hidden or goes, so a reload loses none of it.
+  // A field's change is kept when it's left, or on Enter, the keyboard staying in it (Shift-Enter in text is a line
+  // break, and Enter in a date partly typed asks for the rest); Escape leaves it as it was, the keyboard staying too, or
+  // drops a property just added; in a field as it was, Escape is the shell's. Enter in a property added here, while the
+  // keyboard or the pointer is on the properties, goes on to another, new, its name taking the keyboard, and a letter
+  // typed on "+ Add a property", or with nothing here having the keyboard, starts one's name. A row's handle moves it,
+  // dragged or with the arrow keys, as Option-Shift-↑ or ↓ in its fields does; Tab passes it by. A property removed is
+  // gone at once, its links with it, the keyboard going on to the next. Those its object's type has it hide (its option
+  // `hide`: those another of its blocks shows) aren't drawn, and are kept as they are, where they are, but one
+  // given a row here, drawn while the keyboard or the pointer is on the properties: a new one named as one of them,
+  // whatever its case ("due"), is that one, its value as it is, to change here, and Escape in its value as it was hides
+  // it again.
+  // What's kept is sent one at a time, the latest once the one before is in. Typing in a text field suggests the
+  // property's other values starting so, or with a word that does, whatever their case and accents, and, in a list, its
+  // other items, one by one; after "@", objects to point it at, those it points at elsewhere first, a whole word of a
+  // name before the start of one, then those of the types it points at. The first suggestion starting as typed (a
+  // value's, or a new name's) is the one Enter or Tab takes, unless the text was just erased back to, is one there
+  // already as it's written ("Owner", never Owners), or Escape closed them; an object, once something's typed to find
+  // it, and Enter pressed before the objects typed for are found takes what's chosen once they are (Tab then takes
+  // none); any, chosen with the arrows. Text written right to left (a name, a value) reads so, where the others start. An Add keeps what it points at in sight before its field, each where it was, and
+  // left, chosen or not, the row is drawn as kept. A date's year typed as two digits is the nearest year ending so
+  // (26, 2026), and one of three is asked for in four; one kept so (0001), its field left as it was, stays. A date typed
+  // year first, as it's kept ("2026-11-02", or "2026/11/2"; a time after it, "2026-11-02 15:30"), is that day, drawn as
+  // it's typed till it's whole, Tab then going on from the field; a day the calendar hasn't is said so. Text is kept without spaces at its ends. A new property with
+  // no name is dropped; an old one's name, cleared, stays as it was, and a name another property has, whatever its
+  // case, is refused. While
+  // a field's text or date is being edited, what comes back waits, and what's kept then is only what was changed here:
+  // the rest is as it came back, changed, added, or removed elsewhere meanwhile. A file dropped on it is refused.
+  const list = document.getElementById('list');
+  const add = document.getElementById('add');
+  let data = {};
+  /** What this block links to, by name, as last kept, here or elsewhere: each property's objects, by its name. */
+  let links = {};
+  /** The properties as last kept, the objects each points at as pointers (see `resolve`). */
+  let items = [];
+  /** The object they're of, and their block's key in its values, by which other objects' values are found. */
+  let self = '';
+  let blockKey = 'properties';
+  /** The names of the objects properties point at, found. */
+  let names = new Map();
+  let watching = '';
+  let stop;
+  /** Whether what's kept is done: a Done ticked, or a Status of Done. */
+  let done = false;
+  /** Where the focus goes once the properties are drawn again: a row, by its name, and which of its parts. */
+  let resume;
+  /** The properties its object's type has it hide (its option `hide`): kept, never drawn. */
+  let omitted = new Set();
+  /** Of those, the ones given a row here (a Done just added), drawn while the keyboard or the pointer is on the properties. */
+  const given = new Set();
+  /** Of those, the ones kept before they were given it (a Due, named in "+ Add a property"): hidden again, they're kept. */
+  const reshown = new Set();
+  /** The names of properties added here, Enter in which goes on to another, while the keyboard or the pointer is on the properties. */
+  const added = new Set();
+  /** The properties as the rows have them: as last drawn, or kept from here; what's kept differing from it was changed elsewhere. */
+  let base = [];
+  /** Whether a change is being sent, the one to send after it, and what came back meanwhile. */
+  let sending = false;
+  let next;
+  let later;
+
+  const plain = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  /** An object a property points at, as the rows have it: { "$object": "<id>" }. */
+  const pointer = (value) => plain(value) && typeof value.$object === 'string';
+  /** A property pointing at objects, as it's kept: { "$links": "<its name>" }, the objects it links to by that name. */
+  const marked = (value) => plain(value) && typeof value.$links === 'string';
+  /** A link's name as it's kept: on one line, its spaces run together, none at its ends. */
+  const linkName = (name) => name.replace(/\s+/g, ' ').trim();
+  /**
+   * A value as the rows have it, given what it links to: a property pointing at objects, those objects, one a
+   * pointer, more a list of them, none the marker itself, drawn empty; any other, as it is.
+   */
+  const resolve = (value, linked) => {
+    if (!marked(value)) return value;
+    const ids = Array.isArray(linked?.[value.$links]) ? linked[value.$links] : [];
+    return ids.length === 0 ? value : ids.length === 1 ? { $object: ids[0] } : ids.map((id) => ({ $object: id }));
+  };
+  /** The objects a row's value points at, by their ids: a pointer's, a list of them's, none for a marker; anything else, undefined. */
+  const idsOf = (value) =>
+    pointer(value) ? [value.$object] : Array.isArray(value) && value.length > 0 && value.every(pointer) ? value.map((one) => one.$object) : marked(value) ? [] : undefined;
+  /** Whether a year, month, and day are a day of the calendar: 2026-02-30 is none. */
+  const real = (year, month, day) => {
+    const at = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    return at.getUTCMonth() === Number(month) - 1 && at.getUTCDate() === Number(day);
+  };
+  const isDate = (value) => {
+    const match = typeof value === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    return Boolean(match) && real(match[1], match[2], match[3]);
+  };
+  /** A day and a time ("2026-11-22T15:30", or with a space, or seconds), as its field has it, to the minute; anything else, none. */
+  const moment = (value) => {
+    const match = typeof value === 'string' && /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value);
+    if (!match || !real(match[1], match[2], match[3]) || Number(match[4]) > 23 || Number(match[5]) > 59) return undefined;
+    return `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}`;
+  };
+  /** Text as it's compared: its case and accents aside, "José" as "jose". */
+  const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  /** Whether two names are one, but for their case: "due" and "Due". */
+  const alike = (a, b) => a.toLowerCase() === b.toLowerCase();
+  /** Whether a property's name says it's a list of words: Tags, Keywords, Labels. */
+  const listlike = (name) => /^(tags?|keywords?|labels?|categories|topics)$/i.test(name.trim());
+  /** Yes or no as text: "true" or "false", however capitalized; anything else, none. */
+  const yesno = (text) => (/^(true|false)$/i.test(text.trim()) ? text.trim().toLowerCase() === 'true' : undefined);
+  const datelike = (name) => /^(due|date|deadline|birthday|start date|end date)$|\bdate$|\bdue$/i.test(name.trim());
+  const listOf = (value) => Array.isArray(value) && value.every((one) => typeof one === 'string' || typeof one === 'number');
+  /** A number as text, written as a number is: "12", "4.5", "-3", never "012", "1e3", or more digits than it keeps. */
+  const number = (text) => {
+    const t = text.trim();
+    return /^-?(0|[1-9]\d*)(\.\d+)?$/.test(t) && t.replace(/\D/g, '').replace(/^0+/, '').length <= 15 ? Number(t) : undefined;
+  };
+  /** A list's items as written with commas between them, each trimmed, numbers kept numbers when they all were. */
+  const listed = (text, numbers) =>
+    text.split(',').map((one) => one.trim()).filter((one) => one !== '').map((one) => (numbers ? number(one) ?? one : one));
+  const today = () => new Date().toLocaleDateString('en-CA');
+  /** How many days a day (YYYY-MM-DD) is before today: none, or less, when it's today or after. */
+  const overdue = (day) => {
+    const [year, month, date] = day.split('-').map(Number);
+    const now = new Date();
+    return Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(year, month - 1, date)) / 86_400_000);
+  };
+  /** When something was changed, as it's said: its time today, or its day, Nov 3, with its year when it's not this one. */
+  const when = (at) => {
+    const day = new Date(at);
+    if (day.toDateString() === new Date().toDateString()) return day.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(day.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  };
+  const doneOf = (value) =>
+    plain(value) && (value.Done === true || value.Done === 'true' || (typeof value.Status === 'string' && /^done$/i.test(value.Status.trim())));
+  /** The properties a value keeps, in order, each pointing at the objects it links to by its name (see `resolve`). */
+  const itemsOf = (value, linked) => Object.entries(plain(value) ? value : {}).map(([name, kept]) => ({ name, value: resolve(kept, linked) }));
+  const clean = (all) => {
+    const seen = new Set();
+    return all
+      .map((item) => ({ name: String(item.name ?? '').trim(), value: item.value === undefined ? '' : item.value }))
+      .filter((item) => item.name !== '' && !seen.has(item.name) && seen.add(item.name));
+  };
+  /** How a value is drawn, by what it is, or, empty, by its property's name. */
+  function kindOf(name, value) {
+    if (pointer(value)) return 'pointer';
+    if (Array.isArray(value) && value.length > 0 && value.every(pointer)) return 'pointers';
+    // Pointing at none now, it's empty, its text finding one.
+    if (marked(value)) return 'text';
+    // The text "true" or "false" is a box only in a Done, which counts it so; elsewhere it's text, as it was written.
+    if (typeof value === 'boolean' || ((value === 'true' || value === 'false') && /^done$/i.test(name.trim()))) return 'yes';
+    if (typeof value === 'number') return 'number';
+    if (isDate(value) || (value === '' && datelike(name))) return 'date';
+    if (moment(value)) return 'moment';
+    if (value === '' && /^done$/i.test(name.trim())) return 'yes';
+    if (typeof value === 'string' || value === null) return 'text';
+    if (listOf(value)) return 'list';
+    return 'other';
+  }
+
+  /** Follows the names of the objects the properties point at, any object. */
+  function watch() {
+    const ids = items.flatMap((item) => (Array.isArray(item.value) ? item.value : [item.value])).filter(pointer).map((one) => one.$object);
+    if (ids.join() === watching) return;
+    watching = ids.join();
+    stop?.();
+    stop = undefined;
+    if (ids.length === 0) return;
+    stop = mixer.find({ ids, values: [] }, (found) => {
+      // Those followed as they're found, and one chosen since, not followed yet, by the name it was chosen by.
+      for (const id of ids) names.delete(id);
+      for (const one of found) names.set(one.id, one.name);
+      redraw();
+    });
+  }
+
+  mixer.onChange(take);
+  /** Takes what's kept, unless a change is being sent: then what comes back after it's in. */
+  function take(seen) {
+    if (sending) {
+      later = seen;
+      return;
+    }
+    data = seen.data;
+    links = seen.links ?? {};
+    self = seen.object?.id ?? '';
+    blockKey = seen.key ?? blockKey;
+    omitted = new Set(Array.isArray(seen.options?.hide) ? seen.options.hide : []);
+    items = itemsOf(seen.data.value, links);
+    done = doneOf(seen.data.value);
+    watch();
+    redraw();
+  }
+
+  /**
+   * Draws the properties as kept, unless a field's text or date is being edited or a click or Space is under way: then once
+   * they're done. What had the focus (a box, a button) has it again.
+   */
+  let pressing = false;
+  let drawing = false;
+  function redraw() {
+    if (!pressing && !editing()) draw();
+  }
+  const settle = () => setTimeout(redraw);
+  const editing = () => {
+    const at = document.activeElement;
+    return list.contains(at) && (at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && at.type !== 'checkbox'));
+  };
+
+  function draw() {
+    const focused = document.activeElement?.closest?.('.row');
+    const part = `.${document.activeElement?.classList?.[0]}`;
+    const at = resume ?? (focused && list.contains(focused) ? { name: focused.querySelector('.name').value.trim(), part, nth: [...focused.querySelectorAll(part)].indexOf(document.activeElement) } : undefined);
+    resume = undefined;
+    drawing = true;
+    const within = list.contains(document.activeElement);
+    // Those given a row here keep it, and those added here are still new, while the keyboard or the pointer is on the properties.
+    if (!within && !document.documentElement.matches(':hover')) {
+      given.clear();
+      reshown.clear();
+      added.clear();
+    }
+    base = items;
+    list.replaceChildren(...items.filter((item) => !omitted.has(item.name) || given.has(item.name)).map(row));
+    drawing = false;
+    // Grown before anything's focused: focusing tells the frame how tall it is, which it must be by then.
+    for (const area of list.querySelectorAll('textarea')) grow(area);
+    if (at) {
+      // Of the parts alike (a list's names), the one that had it, or the last there is; none there now, its value.
+      const again = [...list.children].find((li) => li.item?.name === at.name);
+      const alike = [...(again?.querySelectorAll(at.part) ?? [])];
+      (alike[Math.min(at.nth ?? 0, alike.length - 1)] ?? again?.querySelector('.value'))?.focus();
+    }
+    // The keyboard's row gone (removed elsewhere), it's on "+ Add a property", never nowhere.
+    if (within && !list.contains(document.activeElement)) add.focus();
+  }
+
+  /** A text field as tall as its text, wrapped. */
+  function grow(area) {
+    if (!area.isConnected) return;
+    area.style.height = 'auto';
+    if (area.scrollHeight > 0) area.style.height = `${area.scrollHeight}px`;
+    else area.style.height = '';
+    area.fitted?.();
+  }
+  addEventListener('resize', () => list.querySelectorAll('textarea').forEach(grow));
+
+  function row(item) {
+    const li = document.createElement('li');
+    li.className = 'row';
+    li.item = item;
+    const name = document.createElement('input');
+    name.className = 'name';
+    name.value = item.name;
+    name.placeholder = 'Property';
+    name.autocomplete = 'off';
+    name.spellcheck = false;
+    // Written right to left (Arabic, Hebrew), it reads so, its punctuation at its end.
+    name.dir = 'auto';
+    name.setAttribute('aria-label', 'Property name');
+    // A new one's name suggests names, as a combo box does.
+    if (item.name === '') {
+      name.setAttribute('role', 'combobox');
+      name.setAttribute('aria-autocomplete', 'list');
+      name.setAttribute('aria-expanded', 'false');
+    }
+    if (item.name.length > 14) name.title = item.name;
+    name.addEventListener('keydown', (event) => {
+      if (shifting(li, event)) return;
+      // The names other objects here have, suggested as a new one's is typed: the arrows choose one, Enter takes it.
+      const menu = li.querySelector('.suggest.names');
+      if (menu && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault();
+        return step(menu, event.key === 'ArrowDown');
+      }
+      const chosen = menu?.querySelector('li[aria-selected="true"]');
+      // Tab takes it too, when it's the first or was chosen, going on to its value.
+      if (menu && event.key === 'Tab' && !event.shiftKey && chosen && (menu.moved || chosen.first)) {
+        event.preventDefault();
+        return chosen.dispatchEvent(new MouseEvent('click'));
+      }
+      if (menu && event.key === 'Enter' && chosen) {
+        event.preventDefault();
+        li.keyed = true;
+        return chosen.dispatchEvent(new MouseEvent('click'));
+      }
+      if (menu && event.key === 'Escape') {
+        event.preventDefault();
+        return unsuggest(li);
+      }
+      // Named as one kept but not drawn, it's that one before Tab goes on, to its value as it is.
+      if (event.key === 'Tab' && !event.shiftKey && li.item.name === '' && [...omitted].some((one) => alike(one, name.value.trim())) && !rename(li)) event.preventDefault();
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        // Enter in a new property with no name is the end of adding: it's dropped, as Escape drops it.
+        if (li.item.name === '' && name.value.trim() === '') return drop(li);
+        if (!rename(li)) return;
+        const value = li.querySelector('.value');
+        value.focus();
+      } else if (event.key === 'Escape') {
+        // A name being changed is as it was again, the keyboard staying; already as it was, Escape is the shell's.
+        if (item.name !== '' && name.value === item.name && name.getAttribute('aria-invalid') !== 'true') return;
+        event.preventDefault();
+        if (item.name === '') return drop(li);
+        name.value = item.name;
+        name.removeAttribute('aria-invalid');
+        name.removeAttribute('aria-describedby');
+        li.querySelector('.said')?.remove();
+        // The field the name had chosen as it was typed is the one its name calls for again.
+        fit(li, item.name);
+      }
+    });
+    name.addEventListener('change', () => !li.dropped && rename(li) && save());
+    // A property with nothing in it yet takes the field its name calls for as the name is typed: a date for a Due; a new
+    // one's name is suggested from those of the other objects where its object is.
+    name.addEventListener('input', (event) => {
+      li.erased = event.inputType?.startsWith('delete') ?? false;
+      fit(li, name.value.trim());
+      const menu = li.querySelector('.suggest.names');
+      if (menu) menu.moved = false;
+      suggestName(li, name);
+    });
+    name.addEventListener('blur', () => li.querySelector('.suggest.names') && pressed(() => unsuggest(li)));
+    const remove = document.createElement('button');
+    remove.className = 'remove';
+    remove.title = `Remove ${item.name || 'this property'}`;
+    remove.setAttribute('aria-label', remove.title);
+    remove.innerHTML =
+      '<svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">' +
+      '<path d="M2 2l6 6M8 2l-6 6"/></svg>';
+    // Removed, it's gone at once, the keyboard going on to the next one's name, or to "+ Add a property".
+    remove.addEventListener('click', () => {
+      const next = li.nextElementSibling?.querySelector('.name') ?? add;
+      li.remove();
+      save();
+      next.focus();
+    });
+    const grip = document.createElement('button');
+    grip.className = 'grip';
+    grip.title = `Move ${item.name || 'this property'}: drag it, or press ↑ or ↓ (⌥⇧↑ or ⌥⇧↓ in its fields)`;
+    grip.setAttribute('aria-label', `Move ${item.name || 'this property'}`);
+    grip.innerHTML =
+      '<svg width="8" height="12" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true">' +
+      '<circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/><circle cx="2" cy="6" r="1.1"/>' +
+      '<circle cx="6" cy="6" r="1.1"/><circle cx="2" cy="10" r="1.1"/><circle cx="6" cy="10" r="1.1"/></svg>';
+    grip.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      shift(li, event.key === 'ArrowUp');
+    });
+    grip.addEventListener('pointerdown', (event) => move(li, event));
+    // Tab passes it by, going from a value to its ×, then on to the next row: its fields' ⌥⇧↑ and ⌥⇧↓ move the row.
+    grip.tabIndex = -1;
+    li.append(name, grip, remove);
+    place(li, item);
+    return li;
+  }
+
+  /** Moves a row one place up or down, among the others, the focus staying where it is. */
+  function shift(li, up) {
+    const other = up ? li.previousElementSibling : li.nextElementSibling;
+    if (!other) return;
+    // The other one moves, so what has the focus is never taken out to be put back.
+    drawing = true;
+    if (up) li.after(other);
+    else li.before(other);
+    drawing = false;
+    save();
+    // Moved past what's in sight, it's brought into it, as its field is the keyboard's.
+    li.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Option-Shift-↑ or ↓ in a row's name or value moves the row, as its handle's arrows do: Safari's Tab passes buttons by. */
+  function shifting(li, event) {
+    if (!event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return false;
+    event.preventDefault();
+    if (li.item.name !== '' && !li.picking && rename(li)) shift(li, event.key === 'ArrowUp');
+    return true;
+  }
+
+  /** Moves a row as its handle is dragged, among the others, by where their middles are; kept once it's let go. */
+  function move(li, event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const from = [...list.children].indexOf(li);
+    li.classList.add('moving');
+    document.body.classList.add('moving');
+    const follow = (moved) => {
+      if (moved.buttons === 0) return end();
+      const below = [...list.children].find((one) => {
+        if (one === li) return false;
+        const box = one.getBoundingClientRect();
+        return moved.clientY < box.top + box.height / 2;
+      });
+      if (below ? below.previousElementSibling === li : list.lastElementChild === li) return;
+      drawing = true;
+      if (below) below.before(li);
+      else list.append(li);
+      drawing = false;
+    };
+    const end = () => {
+      removeEventListener('pointermove', follow);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      li.classList.remove('moving');
+      document.body.classList.remove('moving');
+      if ([...list.children].indexOf(li) !== from) save();
+    };
+    addEventListener('pointermove', follow);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+  }
+
+  /**
+   * Checks a row's name as it's being left: a new one with none is dropped later, an old one's, cleared, is as it
+   * was, and one another row has is refused, its field kept until it's changed.
+   */
+  function rename(li) {
+    const name = li.querySelector('.name');
+    if (name.value.trim() === '' && li.item.name !== '') name.value = li.item.name;
+    // Named as one hidden here, whatever its case ("due"), it's named so ("Due"): it's read by that name.
+    const hiding = [...omitted].find((one) => alike(one, name.value.trim()));
+    if (hiding && name.value.trim() !== li.item.name) name.value = hiding;
+    // A new one named as other objects here name a property but for its case ("status"), is named as they do ("Status").
+    const usual = li.item.name === '' && !hiding ? spellings.get(fold(name.value.trim())) : undefined;
+    if (usual && alike(usual, name.value.trim())) name.value = usual;
+    const now = name.value.trim();
+    // Another row's name, whatever its case, once this one's is changed: "status" beside a Status is one too many.
+    const changed = now !== li.item.name;
+    const clash = [...list.querySelectorAll('.row')]
+      .map((other) => other !== li && other.querySelector('.name').value.trim())
+      .find((other) => other !== false && (other === now || (changed && alike(other, now))));
+    const shown = clash !== undefined;
+    // A new one named as one kept but not drawn (a Due its type hides) is that one, its value as it is, to change here.
+    const hidden = li.item.name === '' && !shown && omitted.has(now) && items.find((item) => item.name === now);
+    if (hidden) {
+      li.item = hidden;
+      reshown.add(now);
+      given.add(now);
+      added.add(now);
+      place(li, hidden);
+    }
+    const taken = now !== '' && (shown || (now !== li.item.name && omitted.has(now) && items.some((item) => item.name === now)));
+    li.querySelector('.said')?.remove();
+    name.toggleAttribute('aria-invalid', taken);
+    if (taken) {
+      name.setAttribute('aria-invalid', 'true');
+      const said = document.createElement('p');
+      said.className = 'said';
+      said.id = `said-${Math.random().toString(36).slice(2)}`;
+      said.textContent = `There's already a property named ${clash ?? now}.`;
+      name.setAttribute('aria-describedby', said.id);
+      li.append(said);
+      name.focus();
+      name.select();
+      return false;
+    }
+    name.title = now.length > 14 ? now : '';
+    li.querySelector('.value')?.setAttribute('aria-label', now || 'Value');
+    li.querySelector('.remove').title = `Remove ${now || 'this property'}`;
+    li.querySelector('.remove').setAttribute('aria-label', li.querySelector('.remove').title);
+    li.querySelector('.grip').title = `Move ${now || 'this property'}: drag it, or press ↑ or ↓ (⌥⇧↑ or ⌥⇧↓ in its fields)`;
+    li.querySelector('.grip').setAttribute('aria-label', `Move ${now || 'this property'}`);
+    fit(li, now);
+    return true;
+  }
+
+  /** Gives a row with nothing in it yet the field its name calls for (a date for a Due, a box for Done), or the others there give it. */
+  function fit(li, now) {
+    if (li.item.value === '' && (li.read() === '' || li.read() === false) && kindIn(li, now, '') !== li.kind) place(li, { name: now, value: '' });
+    const area = li.querySelector('textarea.value');
+    if (area && li.item.value === '' && !li.picking) area.placeholder = hint(now, li.kind, '');
+  }
+
+  /**
+   * What an empty field says: an object to find, for a property pointing at objects (`pointing`, here, pointing at none
+   * now) or at objects elsewhere (an Owner), or that it's empty.
+   */
+  function hint(name, kind, shown, pointing = false) {
+    if (shown !== '' || (kind !== 'text' && kind !== 'list')) return 'Empty';
+    return kind === 'text' && (pointing || kinds.get(fold(name.trim())) === 'pointer') ? 'Find an object' : 'Empty, or @ to link';
+  }
+
+  /** Says what describes a field (what's wrong with it, how late it is) with an element's id, or takes it off. */
+  function describe(field, id, on) {
+    const ids = (field.getAttribute('aria-describedby') ?? '').split(' ').filter((one) => one !== '' && one !== id);
+    if (on) ids.push(id);
+    if (ids.length > 0) field.setAttribute('aria-describedby', ids.join(' '));
+    else field.removeAttribute('aria-describedby');
+  }
+
+  /** Rings a row's field, saying under it what's wrong, the keyboard in it. */
+  function warn(li, field, text, focus = true) {
+    unwarn(li, field);
+    const said = document.createElement('p');
+    said.className = 'said';
+    said.id = `said-${Math.random().toString(36).slice(2)}`;
+    said.textContent = text;
+    field.setAttribute('aria-invalid', 'true');
+    describe(field, said.id, true);
+    li.append(said);
+    if (focus) field.focus();
+  }
+  function unwarn(li, field) {
+    for (const id of (field.getAttribute('aria-describedby') ?? '').split(' ')) {
+      const said = id && li.querySelector(`.said[id="${id}"]`);
+      if (!said) continue;
+      said.remove();
+      describe(field, id, false);
+    }
+    field.removeAttribute('aria-invalid');
+  }
+
+  /** Whether a row was given here to one hidden here (a Due, typed in "+ Add a property"): Escape takes it off again. */
+  const rowGiven = (li) => omitted.has(li.item.name) && given.has(li.item.name) && added.has(li.item.name);
+
+  /**
+   * Takes off a row just added, kept or not, and goes to the add button: one kept but not drawn before it was given its
+   * row is kept so again; one new here is dropped, as any new one is.
+   */
+  function drop(li) {
+    if (reshown.has(li.item.name)) given.delete(li.item.name);
+    li.dropped = true;
+    li.remove();
+    save();
+    add.focus();
+  }
+
+  /** Puts a row's value's field in it, in place of the one it had. */
+  function place(li, item) {
+    const name = li.querySelector('.name');
+    for (const one of [...li.children]) if (one !== name && !one.classList.contains('remove') && !one.classList.contains('grip')) one.remove();
+    name.after(valueOf(li, item));
+  }
+
+  /** A row's value's field (a pointer's with its Change), and how the row reads what it's set to. */
+  function valueOf(li, item) {
+    const kind = kindIn(li, item.name, item.value);
+    li.kind = kind;
+    const label = item.name || 'Value';
+    if (kind === 'pointer') {
+      const id = item.value.$object;
+      const link = document.createElement('button');
+      link.className = 'value link';
+      const found = names.get(id);
+      link.textContent = found !== undefined ? `↗ ${found}` : '↗ …';
+      link.title = found !== undefined ? `Open ${found}` : '';
+      link.setAttribute('aria-disabled', String(found === undefined));
+      link.setAttribute('aria-label', `${label}: ${found ?? 'loading'}`);
+      link.addEventListener('click', () => names.has(id) && mixer.open(id));
+      link.addEventListener('keydown', (event) => {
+        if (shifting(li, event) || (event.key !== 'Backspace' && event.key !== 'Delete')) return;
+        event.preventDefault();
+        pick(li);
+      });
+      const change = document.createElement('button');
+      change.className = 'change';
+      change.textContent = 'Change';
+      change.title = `Point ${item.name} at another object`;
+      change.setAttribute('aria-label', `Change ${item.name}`);
+      change.addEventListener('click', () => pick(li));
+      // Add points it at one more, making it a list of them, once what it points at is found.
+      const more = document.createElement('button');
+      more.className = 'change more';
+      more.textContent = 'Add';
+      more.title = `Add another object to ${item.name}`;
+      more.setAttribute('aria-label', `Add to ${item.name}`);
+      more.addEventListener('click', () => pick(li, true));
+      const both = document.createElement('div');
+      both.className = 'pointer';
+      both.append(link, change);
+      if (found !== undefined) both.append(more);
+      li.read = () => item.value;
+      return both;
+    }
+    if (kind === 'pointers') {
+      // A list of pointers: each object's name, as it is now, opening it, its ✕ (or Backspace) taking it off; Add points at
+      // one more. Each taken off, it points at none, as its marker.
+      let kept = item.value;
+      const all = document.createElement('div');
+      all.className = 'pointer many';
+      const more = document.createElement('button');
+      more.className = 'change more';
+      more.textContent = 'Add';
+      more.title = `Add another object to ${item.name}`;
+      more.setAttribute('aria-label', `Add to ${item.name}`);
+      more.addEventListener('click', () => pick(li, true));
+      const chip = (one, index) => {
+        const id = one.$object;
+        const found = names.get(id);
+        const link = document.createElement('button');
+        link.className = index === 0 ? 'value link' : 'link';
+        link.textContent = found !== undefined ? `↗ ${found}` : '↗ …';
+        link.title = found !== undefined ? `Open ${found}` : '';
+        link.setAttribute('aria-disabled', String(found === undefined));
+        link.setAttribute('aria-label', `${label}: ${found ?? 'loading'}`);
+        link.addEventListener('click', () => names.has(id) && mixer.open(id));
+        const off = document.createElement('button');
+        off.className = 'off';
+        off.title = `Take ${found ?? 'this'} off ${item.name}`;
+        off.setAttribute('aria-label', off.title);
+        off.innerHTML =
+          '<svg width="8" height="8" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">' +
+          '<path d="M2 2l6 6M8 2l-6 6"/></svg>';
+        const each = document.createElement('span');
+        each.className = 'chip';
+        each.append(link, off);
+        const takeOff = () => {
+          const next = each.nextElementSibling?.querySelector('.link') ?? each.previousElementSibling?.querySelector('.link') ?? more;
+          kept = kept.filter((other) => other !== one);
+          each.remove();
+          all.querySelector('.link')?.classList.add('value');
+          save();
+          next.focus();
+        };
+        off.addEventListener('click', takeOff);
+        link.addEventListener('keydown', (event) => {
+          if (shifting(li, event) || (event.key !== 'Backspace' && event.key !== 'Delete')) return;
+          event.preventDefault();
+          takeOff();
+        });
+        return each;
+      };
+      all.append(...item.value.map(chip), more);
+      li.read = () => (kept.length > 0 ? kept : { $links: linkName(item.name) });
+      return all;
+    }
+    if (kind === 'yes') {
+      const box = document.createElement('label');
+      box.className = 'check';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'value';
+      // Kept as the text "true" or "false", it's that text till the box is changed.
+      input.checked = item.value === true || item.value === 'true';
+      input.setAttribute('aria-label', label);
+      input.addEventListener('change', save);
+      input.addEventListener('keydown', (event) => {
+        if (shifting(li, event)) return;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          // In a property just added, Enter goes on to another, as in any value; otherwise it ticks the box, or unticks it.
+          if (li.item.name === '' || added.has(li.item.name)) return onward(li);
+          input.checked = !input.checked;
+          save();
+        } else if (event.key === 'Escape' && (li.item.name === '' || rowGiven(li))) {
+          event.preventDefault();
+          drop(li);
+        }
+      });
+      box.append(input);
+      // New, it's yes or no from the start, so it's drawn a box again.
+      li.read = () => (li.item.name === '' || input.checked !== (item.value === true || item.value === 'true') ? input.checked : item.value);
+      return box;
+    }
+    if (kind === 'date' || kind === 'moment') {
+      const input = document.createElement('input');
+      input.type = kind === 'date' ? 'date' : 'datetime-local';
+      input.className = 'value';
+      const was = kind === 'date' ? (isDate(item.value) ? item.value : '') : moment(item.value) ?? '';
+      input.value = was;
+      input.setAttribute('aria-label', label);
+      // Its year is of four digits: one typed short is a year of the nearest century, as it's left.
+      input.min = kind === 'date' ? '1000-01-01' : '1000-01-01T00:00';
+      input.max = kind === 'date' ? '9999-12-31' : '9999-12-31T23:59';
+      /** Whether its year is less or more than four digits: 0202, typed on the way to 2026, or 20260. */
+      const short = () => input.validity.rangeUnderflow || input.validity.rangeOverflow;
+      /** A year typed as two digits (26, which the field has as 0026) is the nearest year ending so: 2026, or 1985 for 85; one kept so (0001), never typed, stays. */
+      const century = () => {
+        const match = input.value !== was && /^00(\d\d)(-.*)$/.exec(input.value);
+        if (!match) return;
+        const now = new Date().getFullYear();
+        let year = Math.floor(now / 100) * 100 + Number(match[1]);
+        if (year - now > 50) year -= 100;
+        else if (now - year > 50) year += 100;
+        const at = `${year}${match[2]}`;
+        if (kind === 'date' ? isDate(at) : moment(at)) input.value = at;
+      };
+      // Late: a day before today, or a time before now, saying by how many days, read with the field.
+      const past = document.createElement('span');
+      past.className = 'past';
+      past.id = `past-${Math.random().toString(36).slice(2)}`;
+      const late = () => {
+        const behind = input.value === '' ? 0 : overdue(input.value.slice(0, 10));
+        const now = kind === 'date' ? behind > 0 : new Date(input.value) < new Date();
+        const is = /due|deadline/i.test(item.name) && !done && input.value !== '' && !short() && now;
+        input.classList.toggle('late', is);
+        past.textContent = !is ? '' : behind === 0 ? 'Late' : behind === 1 ? '1 day late' : `${behind} days late`;
+        past.hidden = !is;
+        describe(input, past.id, is);
+        input.classList.toggle('empty', input.value === '');
+      };
+      // A date typed as it's kept, its year first ("2026-11-02", or with "/"): the field would read it month first, so
+      // once a "-" or "/" follows four digits, what's typed is its own text, drawn over the field, and set as it's whole.
+      /** The digits typed since the field was come to; then, its year first, the text typed so far. */
+      let keyed = '';
+      let iso;
+      /** The field's value as it was come to, or as last set year first: what's typed year first is, erased, back to it. */
+      let start = input.value;
+      const typed = document.createElement('span');
+      typed.className = 'typed';
+      typed.setAttribute('aria-hidden', 'true');
+      typed.hidden = true;
+      /**
+       * The text typed year first, as its field has it ("2026-11-02", "2026-11-02T15:30"), its month and day padded: none,
+       * if it's no day. A time of 1 to 12 o'clock may have AM or PM after it: till it's `ended`, it waits for them.
+       */
+      const isoOf = (text, ended) => {
+        const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:T(\d{1,2}):(\d{2})(?: ?([ap])(m?))?)?$/i.exec(text);
+        if (!match || (!ended && match[3].length < 2 && Number(match[3]) < 4)) return undefined;
+        const pad = (one) => one.padStart(2, '0');
+        const day = `${match[1]}-${pad(match[2])}-${pad(match[3])}`;
+        if (kind === 'date') return match[4] === undefined && isDate(day) ? day : undefined;
+        if (match[4] === undefined) return undefined;
+        let hour = Number(match[4]);
+        const twelve = hour >= 1 && hour <= 12;
+        if (!ended && (match[6] ? !match[7] : twelve)) return undefined;
+        if (match[6] && !twelve) return undefined;
+        if (match[6]) hour = (hour % 12) + (/p/i.test(match[6]) ? 12 : 0);
+        return moment(`${day}T${pad(String(hour))}:${match[5]}`);
+      };
+      /** Shows what's typed year first, or, `done`, sets the field to it when it's a day (and a time), as it's kept. */
+      const isoShow = (done) => {
+        const set = iso !== undefined && isoOf(iso, done);
+        if (set || iso === '') {
+          iso = undefined;
+          keyed = set ? 'set' : '';
+          input.value = set || start;
+          if (set) start = set;
+        }
+        typed.textContent = iso?.replace('T', ' ') ?? '';
+        typed.hidden = iso === undefined;
+        date.classList.toggle('iso', iso !== undefined);
+        late();
+        whole();
+      };
+      const come = () => {
+        if (iso !== undefined) return;
+        keyed = '';
+        start = input.value;
+      };
+      input.addEventListener('focus', come);
+      input.addEventListener('pointerdown', come);
+      input.addEventListener('keydown', (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+        const key = event.key === '/' ? '-' : event.key === ' ' || event.key === 't' ? 'T' : event.key;
+        // Tab after a date typed year first goes on from the field, as from its last part: the field's keyboard is on its
+        // first. Partly typed, it asks for the rest, as Enter does.
+        if (event.key === 'Tab' && !event.shiftKey && (keyed === 'set' || iso !== undefined)) {
+          event.preventDefault();
+          if (iso !== undefined) isoShow(true);
+          if (iso !== undefined) return warn(li, input, unfinished());
+          return li.querySelector('.remove').focus();
+        }
+        if (iso === undefined) {
+          // Typed again once one's set, it's another.
+          if (/^\d$/.test(key)) keyed = (keyed === 'set' ? '' : keyed) + key;
+          else if (key === '-' && /^\d{4}$/.test(keyed)) {
+            event.preventDefault();
+            input.value = '';
+            iso = `${keyed}-`;
+            return isoShow(false);
+          } else keyed = event.key.length === 1 ? 'x' : '';
+          return;
+        }
+        if (event.key === 'Backspace') {
+          event.preventDefault();
+          iso = iso.slice(0, -1);
+          return isoShow(false);
+        }
+        if (event.key.length !== 1) return;
+        event.preventDefault();
+        // After the time, a space is a space, before AM or PM.
+        const next = `${iso}${event.key === ' ' && iso.includes('T') ? ' ' : key}`;
+        if (/^\d{4}-\d{0,2}(-\d{0,2}(T\d{0,2}(:\d{0,2} ?([ap]m?)?)?)?)?$/i.test(next) && (kind === 'moment' || !next.includes('T'))) {
+          iso = next;
+          isoShow(false);
+        }
+      });
+      // Asked for the rest of a date partly typed, it stops asking once it's whole, or empty: each key looks again.
+      // A year kept short or long (0850), never typed here, is as it was, asked for in four digits only once it's changed.
+      // Typed year first, a day the calendar hasn't (2026-02-30) is said so.
+      const unfinished = () => {
+        if (iso !== undefined) return /^\d{4}-\d{1,2}-\d{1,2}$/.test(iso) && kind === 'date' && !isoOf(iso, true) ? 'There’s no such day: change it, or empty the date.' : 'Finish the date, or empty it.';
+        return input.validity.badInput ? 'Finish the date, or empty it.' : short() && input.value !== was ? 'Type the year in four digits, or empty the date.' : '';
+      };
+      const whole = () => !unfinished() && input.getAttribute('aria-invalid') === 'true' && unwarn(li, input);
+      // Kept when it's left, or on Enter: a year being typed passes through others (0002, 0020, 0202) on its way.
+      input.addEventListener('input', late);
+      input.addEventListener('change', late);
+      for (const each of ['input', 'change', 'keyup']) input.addEventListener(each, whole);
+      // Left unfinished, it's kept as it was, saying what's missing.
+      input.addEventListener('blur', () => {
+        if (iso !== undefined) isoShow(true);
+        century();
+        late();
+        if (unfinished() && !li.dropped) warn(li, input, unfinished(), false);
+        save();
+      });
+      input.addEventListener('keydown', (event) => {
+        if (shifting(li, event)) return;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          // A date partly typed (a month alone, a year of three digits) is no date yet: it asks for the rest, the keyboard staying.
+          if (iso !== undefined) isoShow(true);
+          century();
+          late();
+          if (unfinished()) return warn(li, input, unfinished());
+          onward(li);
+        } else if (event.key === 'Escape') {
+          if (li.item.name === '' || (rowGiven(li) && input.value === was && !unfinished())) {
+            event.preventDefault();
+            return drop(li);
+          }
+          // As it was, the keyboard staying; already as it was, Escape is the shell's.
+          if (input.value === was && !unfinished()) return;
+          event.preventDefault();
+          iso = undefined;
+          keyed = '';
+          isoShow(false);
+          input.value = '';
+          input.value = was;
+          start = was;
+          late();
+          unwarn(li, input);
+        }
+      });
+      // Kept as it was written till it's changed: a time to the second stays so.
+      li.read = () => (unfinished() || input.value === was ? item.value : input.value);
+      late();
+      const none = document.createElement('span');
+      none.className = 'none';
+      none.textContent = 'No date';
+      none.setAttribute('aria-hidden', 'true');
+      const date = document.createElement('span');
+      date.className = 'date';
+      date.append(input, none, typed, past);
+      return date;
+    }
+    // Text, a number, a list, or anything else: text in a field, read back as what it was.
+    const shown = kind === 'text' ? (marked(item.value) ? '' : item.value ?? '') : kind === 'number' ? String(item.value) : kind === 'list' ? item.value.join(', ') : JSON.stringify(item.value);
+    const area = document.createElement('textarea');
+    area.className = 'value';
+    area.rows = 1;
+    area.value = shown;
+    area.placeholder = hint(item.name, kind, shown, marked(item.value));
+    area.setAttribute('aria-autocomplete', 'list');
+    area.spellcheck = kind === 'text';
+    // Text written right to left (Arabic, Hebrew) reads so, from the right, its punctuation at its end.
+    area.dir = 'auto';
+    if (kind === 'number') area.inputMode = 'decimal';
+    area.setAttribute('aria-label', label);
+    li.read = () => {
+      // Chosen for a list of pointers, it's one more of them; for an empty list (its last taken off), its first.
+      if (li.chosen) return Array.isArray(li.picking) ? [...li.picking, li.chosen] : kind === 'list' && item.value.length === 0 ? [li.chosen] : li.chosen;
+      const text = area.value.trim();
+      // Left with none chosen, a pointer is as it was: when one more was being added, or no other text was typed in its place.
+      if (li.picking && (Array.isArray(li.picking) || text === '' || text.startsWith('@'))) return li.was;
+      if (area.value === shown) return item.value;
+      // Given its first value, one named as a list (Tags) is a list, and a number, or true or false, is kept as one.
+      const fresh = kind === 'text' && shown === '';
+      if (fresh && listlike(li.querySelector('.name').value) && text !== '') return listed(text, false);
+      // Text is kept without the spaces or line breaks at its ends: "In progress " is "In progress", as it's found.
+      if (fresh) return number(text) ?? yesno(text) ?? text;
+      if (kind === 'number') return number(text) ?? text;
+      if (kind === 'list') return text === '' ? [] : listed(text, item.value.length > 0 && item.value.every((one) => typeof one === 'number'));
+      if (kind === 'other') {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return area.value;
+        }
+      }
+      return text;
+    };
+    area.addEventListener('input', (event) => {
+      li.erased = event.inputType?.startsWith('delete') ?? false;
+      li.entering = false;
+      grow(area);
+      clearTimeout(typing);
+      typing = setTimeout(keepTyped, 400);
+      // Other text, the best of what it may be is chosen again.
+      const menu = li.querySelector('.suggest');
+      if (menu) menu.moved = false;
+      suggest(li, area);
+    });
+    area.addEventListener('blur', () => {
+      clearTimeout(typing);
+      li.entering = false;
+      // Its suggestions close once a click that left it lands, so what was clicked below them isn't moved from under it.
+      const menu = li.querySelector('.suggest');
+      pressed(() => li.querySelector('.suggest') === menu && unsuggest(li));
+      save();
+      // Left while an object's being chosen, chosen or not, the row's value is drawn as kept again, though the keyboard's
+      // still on the properties (Tab, or a click on another field): once a click that left it lands.
+      if (li.picking || li.chosen) pressed(() => setTimeout(() => settled(li)));
+    });
+    // Its other values are found as it's come to, so the first, typed fast, is there for Enter.
+    area.addEventListener('focus', () => kind === 'text' || kind === 'list' ? suggest(li, area, false, true) : undefined);
+    area.addEventListener('keydown', (event) => {
+      const menu = li.querySelector('.suggest');
+      const options = menu ? [...menu.querySelectorAll('li[data-index]')] : [];
+      const at = options.findIndex((one) => one.getAttribute('aria-selected') === 'true');
+      if (!menu && shifting(li, event)) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (!menu) {
+          if (event.key === 'ArrowDown') suggest(li, area, true);
+          return;
+        }
+        event.preventDefault();
+        step(menu, event.key === 'ArrowDown');
+      } else if (event.key === 'Enter') {
+        // Shift-Enter in text is a line break, its suggestions closed.
+        if (event.shiftKey && li.kind === 'text' && !li.picking && !seeking(li) && !area.value.trim().startsWith('@') && !listlike(li.querySelector('.name').value)) {
+          return unsuggest(li);
+        }
+        event.preventDefault();
+        // Typed faster than the objects it names are found, what's shown was found for less: Enter takes what's chosen once they are.
+        if (unfound(li, area)) {
+          li.entering = true;
+          return;
+        }
+        if (at >= 0) {
+          li.keyed = true;
+          options[at].dispatchEvent(new MouseEvent('click'));
+        } else onward(li);
+      } else if (event.key === 'Tab' && !event.shiftKey && at >= 0) {
+        // Tab takes what's chosen as it goes on, as Enter does: a value first starting as typed, an object once
+        // something's typed to find it, or either chosen with the arrows or the pointer; it's kept as the field is left.
+        const option = options[at].option;
+        const found = pointer(option.value);
+        // One found for less than was typed since isn't taken: left with none chosen, the pointer is as it was.
+        if (unfound(li, area)) return;
+        if (!menu.moved && !(found ? area.value.trim().replace(/^@/, '').trim() !== '' : options[at].first)) return;
+        if (found) {
+          li.chosen = option.value;
+          names.set(option.value.$object, option.name);
+        } else {
+          area.value = option.value;
+          grow(area);
+        }
+        unsuggest(li);
+      } else if (event.key === 'Escape') {
+        li.entering = false;
+        // Escape closes the suggestions, then leaves the text as it was, the keyboard staying; then it's the shell's.
+        if (!menu && !li.picking && li.item.name !== '' && !rowGiven(li) && area.value === shown) return;
+        event.preventDefault();
+        if (menu) return unsuggest(li);
+        if ((li.item.name === '' || (rowGiven(li) && area.value === shown)) && !li.picking) return drop(li);
+        area.value = shown;
+        grow(area);
+        // What was kept as it was typed is put back too.
+        if (!li.picking) save();
+        if (li.picking) {
+          // The pointer is as it was, and the focus back on it.
+          li.read = () => li.was;
+          resume = { name: li.querySelector('.name').value.trim(), part: Array.isArray(li.picking) ? '.more' : '.value' };
+          area.blur();
+        }
+      }
+    });
+    if (kind !== 'text') return area;
+    // Text that's a web address has its ↗ after it, opening it in a new tab.
+    const open = document.createElement('a');
+    open.className = 'open';
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.textContent = '↗';
+    // Where the text ends is found in a copy of it laid out as the field lays it out, unseen.
+    const end = document.createElement('div');
+    end.className = 'end';
+    end.setAttribute('aria-hidden', 'true');
+    end.dir = 'auto';
+    const both = document.createElement('div');
+    both.className = 'text';
+    /** Shows the ↗ when the text is a web address, where its text ends. */
+    const web = () => {
+      const address = /^https?:\/\/\S+$/i.test(area.value.trim()) ? area.value.trim() : '';
+      open.hidden = address === '';
+      open.href = address || 'about:blank';
+      open.title = `Open ${address}`;
+      open.setAttribute('aria-label', `Open ${address}`);
+      // Its text wraps short of it, so as it comes or goes, the field is as tall as its text again.
+      if (both.classList.contains('web') !== (address !== '')) {
+        both.classList.toggle('web', address !== '');
+        return grow(area);
+      }
+      if (address === '' || !both.isConnected) return;
+      const mark = document.createElement('span');
+      end.replaceChildren(area.value.trimEnd(), mark);
+      open.style.left = `${mark.offsetLeft + 3}px`;
+      open.style.top = `${mark.offsetTop - 3}px`;
+    };
+    area.fitted = web;
+    web();
+    both.append(area, end, open);
+    return both;
+  }
+
+  /**
+   * Keeps a value's field on Enter, drawn as kept, the keyboard staying in it, its text chosen, so Tab goes on from
+   * there: one just added goes on to another, new, its name's field taking the keyboard (its own, if it has no name yet).
+   */
+  function onward(li) {
+    if (li.item.name === '' || added.has(li.item.name)) {
+      const name = li.querySelector('.name');
+      if (name.value.trim() === '' || name.getAttribute('aria-invalid') === 'true') return name.focus();
+      // Drawn as kept first: an object chosen is its name, not the "@" typed to find it.
+      save();
+      draw();
+      return another();
+    }
+    const name = li.querySelector('.name');
+    resume = { name: name.getAttribute('aria-invalid') === 'true' ? li.item.name : name.value.trim(), part: Array.isArray(li.picking) ? '.more' : '.value' };
+    save();
+    draw();
+    const now = document.activeElement;
+    if (now?.tagName === 'TEXTAREA') now.select();
+  }
+
+  /**
+   * Turns a pointer's value into a field for choosing what it points at, "@" in it, and its suggestions shown: `more`,
+   * one more for it to point at, a list of them. Left with none chosen, it's as it was.
+   */
+  function pick(li, more = false) {
+    li.was = li.read();
+    // One more for what points at none (each of its list taken off) is its first.
+    li.picking = !more || Array.isArray(li.was) ? li.was : pointer(li.was) ? [li.was] : [];
+    place(li, { name: li.item.name, value: '' });
+    const area = li.querySelector('textarea');
+    // Adding one more, what it points at already stays in sight, each its name, the field after them.
+    if (more) {
+      const field = area.closest('.text') ?? area;
+      const all = document.createElement('div');
+      all.className = 'pointer many adding';
+      field.replaceWith(all);
+      // Each as wide as it was, its ✕'s room kept, so none moves as the field comes.
+      const listed = Array.isArray(li.was);
+      const chips = li.picking.filter(pointer).map((one) => {
+        const found = names.get(one.$object);
+        const label = document.createElement('span');
+        label.className = 'link';
+        label.textContent = found !== undefined ? `↗ ${found}` : '↗ …';
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.append(label);
+        if (listed) {
+          const room = document.createElement('span');
+          room.className = 'off';
+          chip.append(room);
+        }
+        return chip;
+      });
+      all.append(...chips, field);
+    }
+    area.value = '@';
+    area.focus();
+    suggest(li, area, true);
+  }
+
+  /**
+   * Draws a row left while an object was being chosen as it's kept now: what it points at, with its Change or Add
+   * again, unless the keyboard's come back to its field.
+   */
+  function settled(li) {
+    const area = li.querySelector('textarea');
+    if (!li.isConnected || !(li.picking || li.chosen) || (area && area === document.activeElement)) return;
+    unsuggest(li);
+    const named = li.item.name || li.querySelector('.name').value.trim();
+    const kept = items.find((item) => item.name === named);
+    li.picking = undefined;
+    li.chosen = undefined;
+    li.was = undefined;
+    if (kept && li.item.name !== '') li.item = kept;
+    drawing = true;
+    place(li, kept ?? li.item);
+    drawing = false;
+  }
+
+  /**
+   * Shows under a field what its text may be: after "@", the objects whose names hold what follows it, but its own,
+   * those this property points at elsewhere first (of those whose names, or a word in them, start with it), then those
+   * named it, then those whose names start with it, or a word in them does, each the most pointed at, then the latest changed, first,
+   * those of one name told apart by what they're in; otherwise, the other values this property has elsewhere
+   * that start with the text, or have a word that does, however they're capitalized or accented, the most used first, as
+   * they're most often written; in a list (Tags), the items of its other values, for the item after the last comma,
+   * those it has already left out.
+   */
+  /**
+   * Whether the objects what's typed names are still being found, or what this property points at elsewhere, which
+   * they're drawn with: those shown, if any, were found for other text.
+   */
+  const unfound = (li, area) => {
+    if (!li.finding || !(Array.isArray(li.picking) || seeking(li) || area.value.trim().startsWith('@'))) return false;
+    const name = li.querySelector('.name').value.trim();
+    const using = name !== '' && !name.includes('.') && (li.usedFor !== name || li.used === undefined);
+    return li.found === undefined || using;
+  };
+
+  /** Takes, once they're found, what's chosen of the objects Enter was pressed for before they were: or, none, keeps what's typed, as Enter does. */
+  function entered(li) {
+    if (!li.entering) return;
+    li.entering = false;
+    const chosen = li.querySelector('.suggest li[aria-selected="true"]');
+    if (!chosen) return onward(li);
+    li.keyed = true;
+    chosen.dispatchEvent(new MouseEvent('click'));
+  }
+
+  function suggest(li, area, always = false, ahead = false) {
+    const text = area.value.trim();
+    // Adding one more to point at, what's typed is what's searched for, "@" or not.
+    const adding = Array.isArray(li.picking);
+    // Empty, a property that points at objects elsewhere (an Owner) finds one by what's typed too.
+    const seeks = seeking(li);
+    const mention = adding || seeks || text.startsWith('@');
+    if (seeks && !always && text === '') return unsuggest(li);
+    const name = li.querySelector('.name').value.trim();
+    const many = li.kind === 'list' || (li.kind === 'text' && (li.item.value ?? '') === '' && listlike(name));
+    const typed = many ? text.slice(text.lastIndexOf(',') + 1).trim() : text;
+    // `ahead`, as the field is come to: its other values are only found, to be shown once something's typed.
+    if (ahead) {
+      if (mention || name === '' || name.includes('.')) return;
+    } else if (!mention && ((!always && typed === '') || name === '' || name.includes('.'))) return unsuggest(li);
+    const query = mention ? { name: text.replace(/^@/, '').trim() } : { where: { [`${blockKey}.${name}`]: { op: 'exists' } } };
+    // What's found is shown for the text as it is then; a query already followed isn't asked again.
+    const render = (found) => {
+      if (document.activeElement !== area) return;
+      const now = area.value.trim();
+      if ((adding || seeks || now.startsWith('@')) !== mention) return;
+      let options;
+      if (mention) {
+        const wanted = fold(now.replace(/^@/, '').trim());
+        const escaped = wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const word = new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}`, 'u');
+        const whole = new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'u');
+        // Named it, then starting with it, then with a word starting with it: each, a whole word ("Mark Ito") before
+        // the start of one ("Markdown").
+        const rank = (one) => {
+          const name = fold(one.name);
+          if (name === wanted || wanted === '') return 0;
+          const at = name.startsWith(wanted) ? 1 : word.test(name) ? 3 : 5;
+          return at === 5 || whole.test(name) ? at : at + 1;
+        };
+        // What this property points at elsewhere (an Owner's people) comes first, of those whose name or a word in it starts so.
+        const used = uses(li, name, () => li.found && render(li.found));
+        // Drawn once they're known, so the list doesn't change order under the keyboard.
+        if (!used) return;
+        const usual = (one) => (used.has(one.id) && rank(one) < 5 ? 0 : 1);
+        // Then what its other properties point at (a task's Attendees, for its Owner), then what those of the objects
+        // where its object is do, most first.
+        const mine = new Set(items.filter((item) => item.name !== name).flatMap((item) => (Array.isArray(item.value) ? item.value : [item.value])).filter(pointer).map((one) => one.$object));
+        const near = (one) => (mine.has(one.id) && rank(one) < 5 ? 0 : 1);
+        // Of those named alike, one of a type this property points at elsewhere (a person, for an Owner) before others (a task).
+        const typed = (one) => (li.usedTypes?.size && !li.usedTypes.has(one.type) ? 1 : 0);
+        const chosen = found
+          .filter((one) => one.id !== self && !(Array.isArray(li.picking) && li.picking.some((each) => pointer(each) && each.$object === one.id)))
+          .sort((a, b) => usual(a) - usual(b) || near(a) - near(b) || rank(a) - rank(b) || typed(a) - typed(b) || (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0) || (pointed.get(b.id) ?? 0) - (pointed.get(a.id) ?? 0) || b.changed.localeCompare(a.changed))
+          .slice(0, 8);
+        // Those of one name are told apart by what they're in, and, in one of the same name too, when they were changed.
+        const twice = (key) => {
+          const keys = chosen.map(key);
+          return new Set(keys.filter((one, index) => keys.indexOf(one) !== index));
+        };
+        const same = twice((one) => one.name);
+        locate(chosen.filter((one) => same.has(one.name)).map((one) => one.in), () => li.found && render(li.found));
+        const where = (one) => (places.get(one.in) ? `in ${places.get(one.in)}` : '');
+        const placed = twice((one) => `${one.name}\n${where(one)}`);
+        options = chosen.map((one) => ({
+          what: `${one.icon} ${one.name}`,
+          name: one.name,
+          // When it was changed comes before where, which a narrow list cuts short.
+          kind: !same.has(one.name)
+            ? one.typeName
+            : placed.has(`${one.name}\n${where(one)}`)
+              ? [one.typeName, `changed ${when(one.changed)}`, where(one)].filter(Boolean).join(', ')
+              : `${one.typeName} ${where(one)}`.trim(),
+          value: { $object: one.id },
+        }));
+      } else {
+        // In a list, what's before the last comma stays, and the item after it is what's suggested for.
+        const cut = area.value.lastIndexOf(',');
+        const head = many && cut >= 0 ? `${area.value.slice(0, cut + 1).trimEnd()} ` : '';
+        const wanted = fold(many ? now.slice(now.lastIndexOf(',') + 1).trim() : now);
+        const has = new Set(many ? listed(head, false).map(fold) : []);
+        // Each value (or, in a list, each item), by its text folded: how often it's used, and how often each way it's written.
+        const counts = new Map();
+        for (const one of found) {
+          const value = one.values?.[blockKey]?.[name];
+          if (one.id === self) continue;
+          // Tags kept as text, with commas between them, are each an item too.
+          const each = !many ? [value] : Array.isArray(value) ? value : typeof value === 'string' && listlike(name) ? listed(value, false) : [value];
+          for (const kept of each) {
+            if (typeof kept !== 'string' || kept.trim() === '' || kept.length > 60 || isDate(kept) || moment(kept)) continue;
+            const key = fold(kept.trim());
+            const count = counts.get(key) ?? { all: 0, ways: new Map() };
+            count.all += 1;
+            count.ways.set(kept.trim(), (count.ways.get(kept.trim()) ?? 0) + 1);
+            counts.set(key, count);
+          }
+        }
+        const word = new RegExp(`(^|[^\\p{L}\\p{N}])${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u');
+        const usual = (count) => [...count.ways].sort((a, b) => b[1] - a[1])[0][0];
+        const typed = many ? now.slice(now.lastIndexOf(',') + 1).trim() : now;
+        // The one typed but for its case ("review", Review) is offered first, written as it's most written; as it's written, never.
+        const ranked = [...counts]
+          .filter(([key, count]) => !has.has(key) && word.test(key) && !(key === wanted && usual(count) === typed))
+          .sort((a, b) => Number(a[0] !== wanted) - Number(b[0] !== wanted) || Number(!a[0].startsWith(wanted)) - Number(!b[0].startsWith(wanted)) || b[1].all - a[1].all || a[0].localeCompare(b[0]))
+          .slice(0, 6);
+        // The first, starting as typed, is the one Enter takes ("Rev", Review), unless what's typed is a value already, or
+        // was just erased back to: Escape, closing the list, keeps what's typed.
+        const first = wanted !== '' && !li.erased && ranked[0]?.[0].startsWith(wanted) && (ranked[0][0] === wanted || !counts.has(wanted));
+        options = ranked
+          .map(([, count]) => usual(count))
+          .map((kept, index) => ({ what: kept, value: many ? `${head}${kept}` : kept, many, first: first && index === 0 }));
+      }
+      show(li, area, options, mention);
+    };
+    // What's found is drawn for the text typed last, however long ago the query was asked.
+    const asked = JSON.stringify(query);
+    if (!ahead) li.rendering = render;
+    if (li.finding && li.asked === asked) {
+      if (li.found && !ahead) render(li.found);
+      return;
+    }
+    li.finding?.();
+    li.asked = asked;
+    li.found = undefined;
+    if (ahead) li.rendering = undefined;
+    li.finding = mixer.find(query, (found) => {
+      li.found = found;
+      li.rendering?.(found);
+    });
+  }
+
+  /**
+   * The objects a property points at in other objects, each with how many point at it (none till they're found):
+   * followed while its row suggests, `then` told when they're found or change.
+   */
+  function uses(li, name, then) {
+    if (name === '' || name.includes('.')) return new Map();
+    if (li.usedFor === name) return li.used;
+    li.using?.();
+    li.usedFor = name;
+    li.used = undefined;
+    li.using = mixer.find({ where: { [`${blockKey}.${name}`]: { op: 'exists' } } }, (found) => {
+      const counts = new Map();
+      for (const one of found) {
+        // A property pointing at objects, the objects it links to.
+        const kept = resolve(one.values?.[blockKey]?.[name], one.links?.[blockKey]);
+        if (one.id === self) continue;
+        for (const each of Array.isArray(kept) ? kept : [kept]) if (pointer(each)) counts.set(each.$object, (counts.get(each.$object) ?? 0) + 1);
+      }
+      // And the types of what it points at (people, for an Owner), told with them, once both are known.
+      const ids = [...counts.keys()].slice(0, 200);
+      const typed = (all) => {
+        if (li.usedFor !== name) return;
+        li.usedTypes = new Set(all.map((one) => one.type));
+        li.used = counts;
+        then();
+      };
+      if (ids.length === 0) typed([]);
+      else once({ ids }, typed);
+    });
+    return li.used;
+  }
+
+  /** The names of the objects suggestions are in, by id (null when it isn't found): found once, when first asked for, then told with `then`. */
+  const places = new Map();
+  const asking = new Set();
+  function locate(ids, then) {
+    const wanted = [...new Set(ids)].filter((id) => id && !places.has(id) && !asking.has(id));
+    if (wanted.length === 0) return;
+    for (const id of wanted) asking.add(id);
+    let stop;
+    let over = false;
+    stop = mixer.find({ ids: wanted }, (found) => {
+      for (const id of wanted) places.set(id, null);
+      for (const one of found) places.set(one.id, one.name);
+      for (const id of wanted) asking.delete(id);
+      over = true;
+      stop?.();
+      then();
+    });
+    if (over) stop?.();
+  }
+
+  /** Chooses the next of what's suggested, or the one before, going round. */
+  function step(menu, down) {
+    const options = [...menu.querySelectorAll('li[data-index]')];
+    const at = options.findIndex((one) => one.getAttribute('aria-selected') === 'true');
+    menu.moved = true;
+    const next = options.length === 0 ? -1 : (at + (down ? 1 : -1) + options.length) % options.length;
+    options.forEach((one, index) => one.setAttribute('aria-selected', String(index === next)));
+    options[next]?.scrollIntoView({ block: 'nearest' });
+    point(menu);
+  }
+
+  /** Tells a field which of its suggestions is chosen, so it's read aloud as the arrows choose it. */
+  function point(menu) {
+    const chosen = menu.querySelector('li[aria-selected="true"]');
+    if (chosen) menu.field.setAttribute('aria-activedescendant', chosen.id);
+    else menu.field.removeAttribute('aria-activedescendant');
+  }
+
+  /** Where its object is (the mix it's in). */
+  let where;
+  /** Whether the other objects there have been found once, and whether they're being found now. */
+  let kin = false;
+  let kinning = false;
+  /** Of the properties the other objects there have, by name, folded: how many have each, and how each is written. */
+  const counted = new Map();
+  /** Each name as most of them write it ("Status"). */
+  const spellings = new Map();
+  /** The kind of value most of them give each (a box for a Remote, a pointer for an Owner). */
+  const kinds = new Map();
+  /** How many of them point at each object, by any property. */
+  const pointed = new Map();
+  /** What's told once they're found. */
+  const awaiting = new Set();
+
+  /** Finds what a query finds once, then stops following it. */
+  function once(query, then) {
+    let over = false;
+    let stop;
+    stop = mixer.find(query, (found) => {
+      if (over) return;
+      over = true;
+      stop?.();
+      then(found);
+    });
+    if (over) stop();
+  }
+
+  /**
+   * Finds where its object is and the other objects there, with their properties: as the properties are first come to,
+   * and again as each new one is added; `then` told once they're found.
+   */
+  function neighbors(then) {
+    if (then) awaiting.add(then);
+    if (kinning || !self) return;
+    kinning = true;
+    once({ ids: [self] }, (found) => {
+      where = found[0]?.in ?? null;
+      const learned = (all) => {
+        kinning = false;
+        learn(all);
+        respell();
+        const told = [...awaiting];
+        awaiting.clear();
+        for (const one of told) one();
+      };
+      if (!where) return learned([]);
+      once({ in: where }, learned);
+    });
+  }
+
+  /** Counts the properties the other objects there have: their names, how they're written, their kinds, and what they point at. */
+  function learn(found) {
+    counted.clear();
+    spellings.clear();
+    kinds.clear();
+    pointed.clear();
+    const kindsOf = new Map();
+    for (const one of found) {
+      if (one.id === self) continue;
+      const value = one.values?.[blockKey];
+      if (!plain(value)) continue;
+      for (const [key, held] of Object.entries(value)) {
+        // A property pointing at objects, the objects it links to; pointing at none now, a pointer still.
+        const kept = resolve(held, one.links?.[blockKey]);
+        const named = key.trim();
+        if (named === '' || named.length > 60) continue;
+        const folded = fold(named);
+        const count = counted.get(folded) ?? { all: 0, ways: new Map() };
+        count.all += 1;
+        count.ways.set(named, (count.ways.get(named) ?? 0) + 1);
+        counted.set(folded, count);
+        for (const each of Array.isArray(kept) ? kept : [kept]) if (pointer(each)) pointed.set(each.$object, (pointed.get(each.$object) ?? 0) + 1);
+        if (kept === '' || kept === null) continue;
+        const kind = marked(kept) ? 'pointer' : kindOf(named, kept).replace('pointers', 'pointer');
+        if (kind === 'other') continue;
+        const tally = kindsOf.get(folded) ?? new Map();
+        tally.set(kind, (tally.get(kind) ?? 0) + 1);
+        kindsOf.set(folded, tally);
+      }
+    }
+    kin = true;
+    for (const [key, count] of counted) spellings.set(key, [...count.ways].sort((a, b) => b[1] - a[1])[0][0]);
+    for (const [key, tally] of kindsOf) kinds.set(key, [...tally].sort((a, b) => b[1] - a[1])[0][0]);
+  }
+
+  /**
+   * A property added here, named before the names there were known ("mood", typed fast, beside their Mood), is named as
+   * they name it once they are, unless its name's being typed or another property has that name.
+   */
+  function respell() {
+    const rows = [...list.querySelectorAll('.row')];
+    let changed = false;
+    // One still empty takes the field they give it (a box for a Remote typed before they were known), the keyboard in it still.
+    for (const li of rows) {
+      if (li.dropped || li.item.value !== '' || (li.item.name !== '' && !added.has(li.item.name))) continue;
+      const had = li.querySelector('.value') === document.activeElement;
+      const was = li.kind;
+      // Its field taken out with the keyboard in it is no leaving of the properties.
+      drawing = true;
+      fit(li, li.querySelector('.name').value.trim());
+      drawing = false;
+      if (had && li.kind !== was) li.querySelector('.value')?.focus();
+    }
+    for (const li of rows) {
+      if (li.dropped || (li.item.name !== '' && !added.has(li.item.name))) continue;
+      const field = li.querySelector('.name');
+      const now = field.value.trim();
+      const usual = spellings.get(fold(now));
+      if (!usual || usual === now || !alike(usual, now) || field === document.activeElement || field.getAttribute('aria-invalid') === 'true') continue;
+      if ([...omitted].some((one) => alike(one, now)) || rows.some((other) => other !== li && alike(other.querySelector('.name').value.trim(), now))) continue;
+      field.value = usual;
+      added.add(usual);
+      changed = true;
+    }
+    if (changed) save();
+  }
+  // Found as the properties are first come to, so a new property's name is named as they name it however fast it's typed.
+  const approach = () => {
+    if (!self) return;
+    removeEventListener('pointerover', approach, true);
+    removeEventListener('focusin', approach, true);
+    neighbors();
+  };
+  addEventListener('pointerover', approach, true);
+  addEventListener('focusin', approach, true);
+
+  /**
+   * The field a property with nothing in it yet is given: a box, a date, or a date and time, when most of the other
+   * objects there give it one (a Remote, ticked or not), or else what its name calls for (a date for a Due).
+   */
+  function fresh(name) {
+    const usual = kinds.get(fold(name.trim()));
+    return usual === 'yes' || usual === 'date' || usual === 'moment' ? usual : kindOf(name, '');
+  }
+  /** How a row's value is drawn: one with nothing in it yet, added here, as it's fresh; any other (an object being chosen too), as it is. */
+  const kindIn = (li, name, value) => (value === '' && !li.picking && (li.item.name === '' || added.has(name)) ? fresh(name) : kindOf(name, value));
+
+  /**
+   * Whether a row's text is what an object to point at is found by, "@" or not, as an Add's is: its property points at
+   * objects, none now, or, empty here, points at objects on most of the others there (an Owner).
+   */
+  const seeking = (li) =>
+    li.kind === 'text' && !li.picking && (marked(li.item.value) || ((li.item.value ?? '') === '' && kinds.get(fold(li.querySelector('.name').value.trim())) === 'pointer'));
+
+  /**
+   * Suggests, under a new property's name as it's typed, the names properties have on the other objects where its
+   * object is, that start with it, or have a word that does, whatever their case and accents: the most used first, those
+   * it has already left out. One differing only in its case from what's typed is suggested too, as it's written there.
+   */
+  /** What kind of value a suggested name has there, said beside it: plain text, nothing. */
+  const kindSaid = { date: 'Date', moment: 'Date and time', yes: 'Yes or no', pointer: 'Object', number: 'Number', list: 'List' };
+  function suggestName(li, field) {
+    const now = fold(field.value.trim());
+    if (li.item.name !== '' || now === '') return unsuggest(li);
+    if (!kin) return neighbors(() => document.activeElement === field && suggestName(li, field));
+    // Those it has, drawn here, aren't suggested; one hidden (a Due) is, typed here it's shown.
+    const has = new Set([...list.querySelectorAll('.row')].filter((one) => one !== li).map((one) => fold(one.querySelector('.name').value.trim())));
+    const word = new RegExp(`(^|[^\\p{L}\\p{N}])${now.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u');
+    const options = [...counted]
+      .filter(([key]) => !has.has(key) && word.test(key) && spellings.get(key) !== field.value.trim())
+      .sort((a, b) => Number(a[0] !== now) - Number(b[0] !== now) || Number(!a[0].startsWith(now)) - Number(!b[0].startsWith(now)) || b[1].all - a[1].all || a[0].localeCompare(b[0]))
+      .slice(0, 6)
+      .map(([key]) => ({ what: spellings.get(key), value: spellings.get(key), label: true, kind: kindSaid[kinds.get(key)] }));
+    // The first, starting as typed ("own", Owner), is the one Enter takes, unless the name was just erased back to, or
+    // is a name there already, as it's written ("Owner", never Owners).
+    if (options[0] && !li.erased && fold(options[0].value).startsWith(now) && (!counted.has(now) || fold(options[0].value) === now)) options[0].first = true;
+    show(li, field, options, false, 'names');
+  }
+
+  let menus = 0;
+  function show(li, area, options, mention, variant = '') {
+    if (options.length === 0 && !mention) return unsuggest(li, false);
+    let menu = li.querySelector('.suggest');
+    if (!menu) {
+      menu = document.createElement('ul');
+      menu.className = `suggest ${variant}`.trim();
+      menu.id = `suggest-${++menus}`;
+      menu.setAttribute('role', 'listbox');
+      menu.setAttribute('aria-label', variant === 'names' ? 'Property names' : mention ? 'Objects' : 'Values');
+      li.append(menu);
+      requestAnimationFrame(() => menu.scrollIntoView({ block: 'nearest' }));
+    }
+    // What was chosen, with the arrows or the pointer, stays so when they're drawn again, if it's still one of them.
+    // The field it's under says it's open, and which it is.
+    menu.field = area;
+    area.setAttribute('aria-controls', menu.id);
+    if (area.getAttribute('role') === 'combobox') area.setAttribute('aria-expanded', 'true');
+    const was = menu.moved ? menu.querySelector('li[aria-selected="true"]')?.key : undefined;
+    const kept = was !== undefined && options.some((option) => JSON.stringify(option.value) === was);
+    if (options.length === 0) {
+      const none = document.createElement('li');
+      none.className = 'none';
+      // And what Enter does then: keeps the text typed, unless it's adding one more, or "@" was typed to change a pointer.
+      const text = area.value.trim();
+      const kept = !Array.isArray(li.picking) && !(li.picking && text.startsWith('@')) && text.replace(/^@/, '').trim() !== '';
+      none.textContent = kept ? 'No object is named that. Enter keeps it as text.' : 'No object is named that';
+      menu.replaceChildren(none);
+      point(menu);
+      return entered(li);
+    }
+    menu.replaceChildren(
+      ...options.map((option, index) => {
+        const one = document.createElement('li');
+        one.dataset.index = String(index);
+        one.id = `${menu.id}-${index}`;
+        one.setAttribute('role', 'option');
+        one.key = JSON.stringify(option.value);
+        one.option = option;
+        one.first = Boolean(option.first);
+        one.setAttribute('aria-selected', String(kept ? one.key === was : (mention && index === 0) || Boolean(option.first)));
+        const what = document.createElement('span');
+        what.className = 'what';
+        what.textContent = option.what;
+        what.dir = 'auto';
+        one.append(what);
+        one.title = option.kind ? `${option.label ? option.what : option.what.replace(/^\S+ /, '')} — ${option.kind}` : option.what;
+        if (option.kind) {
+          const kind = document.createElement('span');
+          kind.className = 'kind';
+          kind.textContent = option.kind;
+          one.append(kind);
+        }
+        // Pointed at, it's the one chosen with Enter too; chosen with a click, the field keeping its focus till then.
+        one.addEventListener('mousemove', () => {
+          if (still || one.getAttribute('aria-selected') === 'true') return;
+          menu.moved = true;
+          for (const other of menu.querySelectorAll('li[data-index]')) other.setAttribute('aria-selected', String(other === one));
+          point(menu);
+        });
+        one.addEventListener('mousedown', (event) => event.preventDefault());
+        one.addEventListener('click', () => {
+          const keyed = li.keyed;
+          li.keyed = false;
+          // A name chosen is the new property's, its value taking the keyboard, as Enter in the name does.
+          if (option.label) {
+            area.value = option.value;
+            unsuggest(li);
+            fit(li, option.value);
+            if (rename(li)) li.querySelector('.value')?.focus();
+            return;
+          }
+          // Chosen with Enter, the focus goes on: to the object chosen, or, in a property just added, to add another.
+          // What's chosen is drawn by the name it was chosen by till its own is found.
+          if (pointer(option.value)) {
+            li.chosen = option.value;
+            names.set(option.value.$object, option.name);
+          } else {
+            area.value = option.value;
+            grow(area);
+          }
+          unsuggest(li);
+          // An item chosen in a list is kept, the keyboard staying after it, for a comma and the next.
+          if (option.many) {
+            area.setSelectionRange(area.value.length, area.value.length);
+            return save();
+          }
+          if (keyed && li.item.name === '') return onward(li);
+          // Text chosen with Enter is kept as Enter keeps typed text, the keyboard staying in it.
+          if (keyed && !pointer(option.value)) return onward(li);
+          // In a list of pointers, it's on its Add, for one more.
+          if (keyed) resume = { name: li.querySelector('.name').value.trim(), part: Array.isArray(li.picking) ? '.more' : '.value' };
+          area.blur();
+        });
+        return one;
+      }),
+    );
+    point(menu);
+    entered(li);
+  }
+
+  /**
+   * Whether the pointer's last move was none: WebKit tells of one to a pointer at rest when what's under it scrolls
+   * or moves, which mustn't choose what it's over. Where it is on the screen, as the frame's own scrolling and the
+   * window's leave it, says; the first move the frame is told of says only where it is.
+   */
+  let still = true;
+  let resting = '';
+  addEventListener('mousemove', (event) => {
+    const now = `${event.screenX},${event.screenY}`;
+    still = resting === '' || now === resting;
+    resting = now;
+  }, true);
+
+  function unsuggest(li, finished = true) {
+    if (finished) {
+      li.finding?.();
+      li.finding = undefined;
+      li.asked = undefined;
+      li.rendering = undefined;
+      li.using?.();
+      li.using = undefined;
+      li.usedFor = undefined;
+    }
+    li.querySelector('.suggest')?.remove();
+    // Its fields say none are shown, even when they were taken out with their field (a new name's field changing).
+    for (const field of li.querySelectorAll('[aria-controls]')) {
+      field.removeAttribute('aria-controls');
+      field.removeAttribute('aria-activedescendant');
+    }
+    li.querySelector('.name[role="combobox"]')?.setAttribute('aria-expanded', 'false');
+  }
+
+  /** Colours each date late or not, as it is now: after a change to Done, and each minute, so a Due passes at midnight or its time. */
+  const lateness = () => list.querySelectorAll('.date input').forEach((one) => one.dispatchEvent(new Event('change')));
+  setInterval(lateness, 60_000);
+
+  /** Keeps the properties as the fields have them now. */
+  function save() {
+    // Not while they're drawn: a field taken out with the keyboard in it is left (in Chromium), its rows half replaced.
+    if (drawing) return;
+    const was = new Set(base.map((item) => item.name));
+    const now = clean(
+      [...list.querySelectorAll('.row')].filter((li) => !li.dropped).map((li) => {
+        const name = li.querySelector('.name').getAttribute('aria-invalid') === 'true' ? li.item.name : li.querySelector('.name').value;
+        const value = li.read();
+        if (li.item.name === '' && name.trim() !== '') added.add(name.trim());
+        // A row as it was last kept from here (or, never kept, as it was drawn) is as it's kept now, changed elsewhere
+        // meanwhile, or, removed elsewhere, gone: only a row changed here since is kept as its fields have it.
+        const own = JSON.stringify(value);
+        if (li.item.name === '' || name.trim() !== li.item.name || own !== (li.kept ?? JSON.stringify(li.item.value))) {
+          li.kept = own;
+          return { name, value };
+        }
+        return items.find((item) => item.name === li.item.name) ?? (was.has(li.item.name) ? { name: '' } : { name, value });
+      }),
+    );
+    // Those left out stay as they were, where they were, but one given a row here, which is as its row has it; and
+    // those added elsewhere meanwhile are kept, where they are.
+    for (const one of now) if (omitted.has(one.name)) given.add(one.name);
+    items.forEach((item, at) => {
+      const hidden = omitted.has(item.name) && !given.has(item.name);
+      const brought = !was.has(item.name) && !now.some((one) => one.name === item.name);
+      if (hidden || brought) now.splice(Math.min(at, now.length), 0, item);
+    });
+    base = now;
+    if (JSON.stringify(now) === JSON.stringify(items)) return;
+    items = now;
+    done = doneOf(Object.fromEntries(now.map((item) => [item.name, item.value])));
+    lateness();
+    send(now);
+  }
+
+  /**
+   * Keeps the text a value's field has while it's still being typed: a moment after the last key, and as the page is
+   * hidden or goes, so a reload or a closed tab loses none of it. Not "@" being typed to find an object, nor a number,
+   * or anything else, half written: those are kept as the field is left.
+   */
+  let typing;
+  function keepTyped() {
+    clearTimeout(typing);
+    const area = document.activeElement;
+    const li = area?.closest?.('.row');
+    if (area?.tagName !== 'TEXTAREA' || !li || !list.contains(li) || li.picking) return;
+    const text = area.value.trim();
+    if (text.startsWith('@') || seeking(li) || li.kind === 'other' || (li.kind === 'number' && text !== '' && number(text) === undefined)) return;
+    save();
+  }
+  /** As the page is hidden or goes: what's typed is kept, and the latest change, waiting on one still being sent, is sent now, as it may never be in. */
+  function leaving() {
+    keepTyped();
+    if (!sending || !next) return;
+    const one = next;
+    next = undefined;
+    keep(one).catch(reportError);
+  }
+  addEventListener('pagehide', leaving);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && leaving());
+
+  /** Sends the properties to be kept, one at a time, so an older one never lands after a newer: the latest once the one before is in. */
+  async function send(properties) {
+    next = properties;
+    if (sending) return;
+    sending = true;
+    while (next) {
+      const one = next;
+      next = undefined;
+      try {
+        await keep(one);
+      } catch (error) {
+        reportError(error);
+      }
+    }
+    sending = false;
+    const seen = later;
+    later = undefined;
+    if (seen) take(seen);
+  }
+
+  /**
+   * Keeps properties, in order: each pointing at objects as its marker, { "$links": "<its name>" }, and the objects it
+   * points at as this block's links by that name; the rest as they are; and the names no property points by any more
+   * (one removed, renamed, or pointing no more) emptied: all as one change, so a property never shows what it doesn't
+   * point at. An object that isn't there (deleted since it was chosen) is left out, and pointed at no more.
+   */
+  async function keep(properties) {
+    const value = {};
+    const wanted = new Map();
+    for (const { name, value: one } of properties) {
+      const ids = idsOf(one);
+      if (ids === undefined) {
+        value[name] = one;
+        continue;
+      }
+      const linked = linkName(name);
+      value[name] = { $links: linked };
+      wanted.set(linked, [...new Set(ids)]);
+    }
+    const was = Object.values(plain(data.value) ? data.value : {}).filter(marked).map((one) => one.$links);
+    // What it links to by each name that changes, a link of any name at all (`__proto__` too).
+    const changes = Object.create(null);
+    for (const [name, ids] of wanted) if ((links[name] ?? []).join() !== ids.join()) changes[name] = ids;
+    for (const name of new Set(was)) if (!wanted.has(name) && name.trim() !== '') changes[name] = [];
+    const after = { ...data, value };
+    const { missing } = await mixer.set(after, { links: changes });
+    data = after;
+    const kept = Object.assign(Object.create(null), links);
+    for (const [name, ids] of Object.entries(changes)) {
+      const now = ids.filter((id) => !missing.includes(id));
+      if (now.length > 0) kept[name] = now;
+      else delete kept[name];
+    }
+    links = kept;
+  }
+
+  /** Adds a property, last, its name's field taking the keyboard, with what's typed first, if anything. */
+  function another(typed = '') {
+    neighbors();
+    const added = row({ name: '', value: '' });
+    list.append(added);
+    const name = added.querySelector('.name');
+    name.focus();
+    if (typed === '') return;
+    name.value = typed;
+    fit(added, typed.trim());
+    suggestName(added, name);
+  }
+  add.addEventListener('click', () => another());
+  // A letter typed on "+ Add a property", or with nothing here having the keyboard (a view handing it on, as
+  // a new note's does once it's named), starts a property's name with it.
+  addEventListener('keydown', (event) => {
+    const at = document.activeElement;
+    if (at !== add && at && at !== document.body) return;
+    if (event.defaultPrevented || event.isComposing || event.key.length !== 1 || event.key === ' ' || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    another(event.key);
+  });
+
+  // Once no field is being edited, it shows the properties as kept, without the ones left empty: after a click that
+  // left one is over, so what was clicked is still there when the click lands.
+  const released = () => {
+    pressing = false;
+    settle();
+    const now = waiting.splice(0);
+    if (now.length > 0) setTimeout(() => now.forEach((one) => one()));
+  };
+  /** What's done once a press under way is over (its click landed), or now, when none is. */
+  const waiting = [];
+  const pressed = (then) => (pressing ? waiting.push(then) : then());
+  addEventListener('pointerdown', () => (pressing = true), true);
+  // A box or a button pressed with Space acts as it's let go, so it isn't drawn again till then.
+  addEventListener('keydown', (event) => event.key === ' ' && (pressing = true), true);
+  addEventListener('keyup', (event) => event.key === ' ' && released(), true);
+  addEventListener('blur', () => pressing && released());
+  addEventListener('pointerup', released, true);
+  addEventListener('pointercancel', released, true);
+  addEventListener('pointermove', (event) => pressing && event.buttons === 0 && released(), true);
+  // Once the keyboard's left the properties (a field, or "+ Add a property"), they're drawn as kept, and so they are
+  // once the pointer has, when a row given here is left out again.
+  addEventListener('focusout', (event) => {
+    if (!drawing && !list.contains(event.relatedTarget)) settle();
+  });
+  document.documentElement.addEventListener('mouseleave', () => (given.size > 0 || added.size > 0) && settle());
+  // A file dropped on the properties, where nothing takes it, isn't opened by the browser in Mixer's place.
+  // Text dragged into a field goes in, as ever.
+  const files = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+  addEventListener('dragover', (event) => {
+    if (!files(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+  });
+  addEventListener('drop', (event) => files(event) && event.preventDefault());
+</script>
+</body>
+</html>

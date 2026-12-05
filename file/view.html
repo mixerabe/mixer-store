@@ -1,0 +1,1677 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  /* It scrolls as one page when what's in it is taller than its window. */
+  body { display: flex; flex-direction: column; box-sizing: border-box; overflow-y: auto; }
+  /* Its text in one column (68ch of 15px text, centered), filling the rest of the window: the room below what's
+     written is its page too. */
+  #note { flex: 1 0 auto; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; width: min(100% - 18px, 68ch + 30px); margin: 12px auto 0; padding: 14px 16px 24px; font-size: 15px; }
+  /* A file it doesn't write in (a PDF, a picture, a video) is as wide as its window, a PDF filling it. */
+  #note.wide { width: 100%; margin: 0; padding: 8px 12px 12px; gap: 8px; }
+  #note.wide #preview { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  #note.fills { flex: 1 1 auto; min-height: 0; }
+  /* A file dropped where it's taken: what takes it, marked. */
+  #note.dropping #drop, #note.dropping #empty { border-radius: 10px; background: var(--mixer-fill); }
+  button { flex: none; font: inherit; color: inherit; padding: 5px 11px; background: var(--mixer-fill); border: 0; border-radius: 7px; cursor: pointer; }
+  button:hover { background: color-mix(in srgb, var(--mixer-ink) 18%, transparent); }
+  button:focus-visible, a:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: 1px; }
+
+  /* What went wrong (what's written not kept as Escape closed the window), above it all. */
+  #state { flex: none; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+  #state.failed { color: #c62828; }
+  /* Read, or written in: its file's name, when it holds files, whether what's written is kept, and its Edit, or Done,
+     beside it, then Download and Replace…. */
+  #about { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 30px; font-size: 13px; }
+  #about .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+  #about .name .facts { font-weight: 400; opacity: .68; }
+  #about .saved { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #about .buttons { display: flex; gap: 8px; margin-left: auto; }
+  /* Whether what's written is kept: said quietly, once something's been written. */
+  .saved { font-size: 12px; opacity: .68; }
+  .saved.failed { color: #c62828; opacity: 1; }
+  /* No text: its page to write on, whether what's written is kept under it, and the rest below, where a tap writes. */
+  #drop { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+  #add { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 20px; }
+  #add .saved { margin-left: auto; }
+  /* Holding no text: where a file is dropped, or chosen. */
+  #empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 160px; box-sizing: border-box; padding: 24px; text-align: center; border: 2px dashed var(--mixer-line); border-radius: 12px; }
+  #empty .ask { margin: 0; font-size: 14px; opacity: .7; }
+  /* Writing: in the page's own type, with no box round it, as tall as what's written. */
+  #text { display: block; flex: none; box-sizing: border-box; width: 100%; min-height: calc(2 * 1.6em); margin: 0; padding: 0; font-family: inherit; font-size: 15px; line-height: 1.6; color: inherit; background: transparent; border: 0; border-radius: 0; outline: none; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+  #text::placeholder { color: inherit; opacity: .45; }
+  /* What's read, or written in, filling the rest. */
+  #preview { flex: 1 0 auto; }
+  #preview:empty { display: none; }
+
+  /* Markdown, read as a page: its text in the note's size, its headings, lists, quotes, code, and tables drawn. */
+  .page { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+  .page > :first-child { margin-top: 0; }
+  .page > :last-child { margin-bottom: 0; }
+  .page p, .page ul, .page ol, .page pre, .page blockquote, .page table { margin: 0 0 12px; }
+  .page h1, .page h2, .page h3, .page h4, .page h5, .page h6 { margin: 22px 0 8px; line-height: 1.3; }
+  .page h1 { font-size: 24px; }
+  .page h2 { font-size: 19px; }
+  .page h3 { font-size: 16px; }
+  .page h4, .page h5, .page h6 { font-size: 15px; }
+  .page ul, .page ol { padding-left: 24px; }
+  .page li > ul, .page li > ol { margin: 2px 0 0; }
+  .page li > p, .page li > pre, .page li > blockquote, .page li > .table { margin: 6px 0; }
+  .page li.task { list-style: none; }
+  .page li.task input { margin: 0 6px 0 -20px; vertical-align: -1px; }
+  .page li.task input:enabled { cursor: pointer; }
+  .page li.done > .words { opacity: .55; text-decoration: line-through; }
+  .page code { padding: 1px 4px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--mixer-fill); border-radius: 4px; }
+  .page pre { padding: 10px 12px; overflow-x: auto; font-size: 13px; line-height: 1.5; white-space: pre; background: var(--mixer-fill); border-radius: 8px; }
+  .page pre code { padding: 0; background: none; }
+  .page pre.front { font-size: 12px; background: none; border: 1px solid var(--mixer-line); opacity: .7; }
+  /* Its front matter, read: each name, lighter, beside its value, on a panel outlined. */
+  .page dl.front { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 4px 16px; margin: 0 0 16px; padding: 10px 14px; font-size: 13px; line-height: 1.5; border: 1px solid var(--mixer-line); border-radius: 8px; }
+  .page dl.front dt { max-width: 22ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .6; }
+  .page dl.front dd { margin: 0; }
+  /* A picture in the page: as wide as the page at most, never taller than a screen's worth; opening full size when
+     clicked. */
+  .page img { max-width: 100%; max-height: 640px; vertical-align: bottom; border-radius: 6px; }
+  .page a.picture { display: inline-block; max-width: 100%; text-decoration: none; cursor: zoom-in; }
+  /* Sized in HTML (`width="120"`), as wide as it says at most, its height following. */
+  .page img[width] { height: auto; }
+  /* A part folded in HTML (`<details>`): its summary, opening what's in it. */
+  .page details.folded { margin: 0 0 12px; }
+  .page details.folded > summary { cursor: pointer; font-weight: 600; }
+  .page details.folded[open] > summary { margin-bottom: 8px; }
+  .page details.folded > :last-child { margin-bottom: 0; }
+  .page li details.folded { margin: 0; }
+  /* A callout (`> [!note] Title`, as Obsidian and GitHub write it): its title in its tone's color, a bar in it at its side. */
+  .page .callout { margin: 0 0 12px; padding: 8px 12px; background: color-mix(in srgb, var(--tone) 8%, transparent); border-left: 3px solid var(--tone); border-radius: 6px; --tone: #0a64d8; }
+  .page .callout > :last-child { margin-bottom: 0; }
+  .page .callout .title { margin: 0 0 4px; font-weight: 600; color: color-mix(in srgb, var(--tone) 75%, var(--mixer-ink)); }
+  .page .callout:not([open]) > .title, .page .callout .title:only-child { margin: 0; }
+  .page summary.title { cursor: pointer; }
+  .page .callout.green { --tone: #248a3d; }
+  .page .callout.orange { --tone: #c93400; }
+  .page .callout.red { --tone: #d70015; }
+  .page .callout.purple { --tone: #8944ab; }
+  .page .callout.gray { --tone: #8e8e93; }
+  /* A footnote's number, raised, going to the note; the notes at the end of the page, under a line, each going back. */
+  .page button.ref { padding: 0 1px; font-size: 11px; line-height: 1; vertical-align: super; color: #0a64d8; background: none; border-radius: 3px; }
+  .page button.ref:hover { text-decoration: underline; background: none; }
+  .page .notes { margin-top: 20px; padding-top: 8px; font-size: 13px; border-top: 1px solid var(--mixer-line); opacity: .85; }
+  .page .notes ol { margin: 0; }
+  .page .notes li.seen { background: color-mix(in srgb, #ffd60a 30%, transparent); border-radius: 4px; }
+  .page .notes button.back { padding: 0 4px; color: #0a64d8; background: none; }
+  .page blockquote { padding-left: 12px; border-left: 3px solid var(--mixer-line); opacity: .8; }
+  .page hr { margin: 18px 0; border: 0; border-top: 1px solid var(--mixer-line); }
+  /* A link to a page elsewhere, opening in a new tab; any other, which a view can't follow, its words dotted under,
+     its address shown on hover. */
+  .page a { color: #0a64d8; text-decoration: underline; text-decoration-color: color-mix(in srgb, #0a64d8 40%, transparent); text-underline-offset: 3px; }
+  .page a:hover { text-decoration-color: currentColor; }
+  .page a:focus-visible { border-radius: 3px; outline: 2px solid color-mix(in srgb, #0a64d8 60%, transparent); outline-offset: 1px; }
+  .page kbd { padding: 1px 5px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--mixer-fill); border: 1px solid var(--mixer-line); border-bottom-width: 2px; border-radius: 4px; }
+  .page sub, .page sup { font-size: .75em; line-height: 0; }
+  .page mark { padding: 0 2px; color: inherit; background: color-mix(in srgb, #ffd60a 45%, transparent); border-radius: 3px; }
+  .page .link { text-decoration: underline dotted color-mix(in srgb, var(--mixer-ink) 45%, transparent); text-underline-offset: 3px; }
+  /* A mention of an object since deleted: its words, dimmed, struck through, opening nothing. */
+  .page a.gone { color: inherit; text-decoration: line-through; opacity: .5; cursor: default; }
+  /* One written as its address, which names nothing, says it's deleted, in italics. */
+  .page a.gone.bare { font-style: italic; text-decoration: none; }
+  /* A table: as wide as the page at most, its cells wrapped between words; a word too long for a line (an address)
+     broken anywhere; scrolling sideways in its box only when it can't be narrower than the page. */
+  .page .table { max-width: 100%; margin: 0 0 12px; overflow-x: auto; }
+  .page table { margin: 0; border-collapse: collapse; font-size: 14px; }
+  .page th, .page td { padding: 5px 12px; text-align: left; vertical-align: top; overflow-wrap: normal; border: 1px solid var(--mixer-line); }
+  .page .cell.long { min-width: 14ch; overflow-wrap: anywhere; }
+  /* A short value (a phone number, a date, a city) stays on its line: the table scrolls sideways before it breaks one. */
+  .page .cell.short { white-space: nowrap; }
+  .page th { font-weight: 600; background: var(--mixer-fill); }
+
+  /* A box scrolling sideways fades out at an edge it has more past. */
+  .fade-left { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+  .fade-right { -webkit-mask-image: linear-gradient(to left, transparent, #000 32px); mask-image: linear-gradient(to left, transparent, #000 32px); }
+  .fade-left.fade-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+  /* A box that scrolls, given the keyboard: its ring drawn whole, the fade at its edges, which would hide it, left off. */
+  .page [tabindex]:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: 2px; -webkit-mask-image: none; mask-image: none; }
+</style>
+</head>
+<body>
+<main id="note">
+  <p id="state" role="status" hidden></p>
+  <div id="about" hidden>
+    <span class="name" hidden></span>
+    <span class="saved"></span>
+    <span class="buttons">
+      <button id="done" hidden title="Done writing (⌘↩)">Done</button>
+      <button id="edit" hidden>Edit</button>
+      <button id="download" hidden>Download</button>
+      <button id="replace" hidden>Replace…</button>
+    </span>
+  </div>
+  <div id="drop" hidden>
+    <textarea id="text" aria-label="Writing" placeholder="Start writing…"></textarea>
+    <div id="add"><button id="attach" hidden>Add a file…</button><span class="saved" aria-live="polite"></span></div>
+  </div>
+  <div id="empty" hidden>
+    <p class="ask"></p>
+    <button id="choose">Choose a file…</button>
+  </div>
+  <div id="preview"></div>
+  <input id="picker" type="file" hidden>
+</main>
+<script>
+  // A File: the one file its object holds through it (its data's `file`, `Plan.md` in its block's folder, where Claude
+  // reads and changes it too), as its object's type has it hold (its option `holds`: a note's, text alone; a receipt's,
+  // PDFs and pictures). A text file (Markdown, plain text, a CSV) is read here and written in, in one column: holding
+  // none and taking text, it's a page to write on, given the keyboard as its object opens, when it's its center or in
+  // its own window; else its text drawn (Markdown as a page), written in at a click, at a letter typed, or with Edit,
+  // till Done (⌘↩). Any other file (a PDF, a picture, audio, a video) is drawn as it is by its reader (reader.js), with
+  // Download and Replace…. Taking files, holding none, a file is dropped on it or chosen; and it names its object, while
+  // it's Untitled, after what's first written, or the file put in it. What a text file mentions is what its object
+  // links to through it, by name, read from its file whenever it changes (its actions.js, `fileChanged`).
+  const column = document.getElementById('note');
+  const state = document.getElementById('state');
+  const about = document.getElementById('about');
+  const drop = document.getElementById('drop');
+  const empty = document.getElementById('empty');
+  const preview = document.getElementById('preview');
+  const picker = document.getElementById('picker');
+  /** Where it's written in: its page to write on, in the drop with no text; in the preview, its text being written in. */
+  const area = document.getElementById('text');
+  const doneButton = document.getElementById('done');
+  const editButton = document.getElementById('edit');
+  const downloadButton = document.getElementById('download');
+  const replaceButton = document.getElementById('replace');
+  const attachButton = document.getElementById('attach');
+  /** Where it says its file's name (holding files), and whether what's written is kept: beside Edit or Done, and under its page to write on. */
+  const aboutName = about.querySelector('.name');
+  const aboutSaid = about.querySelector('.saved');
+  const dropSaid = drop.querySelector('.saved');
+  /** Its block as it was last seen (its object, `seen.object`, the note), and how many times it's been seen. */
+  let seen = null;
+  let seens = 0;
+  /** Its data as last seen, naming its file. */
+  let data = {};
+  /** The kinds of file it holds, as its object's type says (`holds`), of text, pdf, image, audio, video, and other. */
+  let holds = [];
+  /** Whether it's a page to write on and no more: it holds text alone, so it never says it's a file, nor takes one. */
+  const pageOnly = () => holds.length === 1 && holds[0] === 'text';
+  /** Its file as last seen (what it is, its address, a text file's text): none, it holds none. */
+  let file = null;
+  /** Its reader (reader.js), drawing what it doesn't write in; loaded before it's first drawn. */
+  let reader = null;
+  /** What's being written: '' nothing, its text read; 'new' its page to write on, as it had no text; 'edit' its text. */
+  let writing = '';
+  /** Its text as kept, as last drawn or kept here, '' for none; null before it's seen, or holding a file it doesn't write in. */
+  let source = null;
+  /** The text it has, as drawn, seen, or kept here, so seeing it so again draws nothing; undefined before it's seen. */
+  let drawn;
+  /** The texts kept from here that it may yet be seen with, oldest first: shown already when they come. */
+  let mine = [];
+  /** How many times it's been drawn: drawn anew (another's text), what was being kept of the text before is let go. */
+  let drawing = 0;
+  /** The button to have the keyboard once it's shown: after Done, Edit. */
+  let next = null;
+  function focusNext() {
+    const button = next && document.getElementById(next);
+    if (!button || button.closest('[hidden]') || button.disabled) return;
+    next = null;
+    button.focus();
+  }
+  const unfocused = () => !document.activeElement || document.activeElement === document.body;
+  /**
+   * Whether it's what its object opens to (its center, or its own window), which has the keyboard first: in a tile
+   * beside it, the center does.
+   */
+  const leads = () => seen?.where === 'center' || seen?.where === 'window';
+
+  /** Says, above it all, what went wrong. */
+  function problem(error, what = '') {
+    state.hidden = false;
+    state.className = 'failed';
+    const why = error instanceof Error ? error.message : String(error);
+    const words = document.createElement('span');
+    words.textContent = what ? `${what}: ${why}` : why;
+    words.title = words.textContent;
+    state.replaceChildren(words);
+  }
+  function quiet() {
+    state.hidden = true;
+    state.className = '';
+  }
+
+  /** The name of its file, as its data says it: none before anything's written, or a file's put in it. */
+  const fileOf = (of) => (typeof of?.file?.$file === 'string' ? of.file.$file : null);
+  /** The kinds of file written in here, its text: Markdown, a CSV, and other plain text. */
+  const WRITTEN = new Set(['markdown', 'csv', 'text']);
+  /** How its file is drawn and written in (`markdown`, `csv`, `text`), as its reader tells, or Markdown, holding none yet. */
+  const kindNow = () => (file ? reader.kindOf(file) : 'markdown');
+  /**
+   * Its text, as its file says it: '' with none; null, a file it doesn't write in: not text (a photo, a PDF), or too
+   * large to be given here (over 1 MB).
+   */
+  const textOf = (one) => {
+    const named = one.files?.[fileOf(one.data) ?? ''];
+    if (!named) return '';
+    return WRITTEN.has(reader.kindOf(named)) ? (named.text ?? null) : null;
+  };
+  /** What's drawn of a file it doesn't write in, so seeing it so again draws nothing: none, its text is drawn. */
+  let shown = null;
+  /** Whether it's drawn as where a file is dropped, or chosen: holding none, and taking no text. */
+  let zoned = false;
+  /** A file's name, but for its extension, from a note's name: one line, with no folder in it, never hidden. */
+  const stemOf = (name) => name.replace(/[/\\]/g, '-').replace(/^\.+/, '').trim().slice(0, 190) || 'Untitled';
+
+  /** What a file is, as `holds` says it (as its block type's code tells, by its name): Markdown and plain text are text. */
+  function heldAs(name, type = '') {
+    const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
+    if (['md', 'markdown', 'txt', 'log'].includes(extension)) return 'text';
+    const kind = reader.kindOf({ name, type });
+    return ['pdf', 'image', 'audio', 'video'].includes(kind) ? kind : 'other';
+  }
+  /** Each kind of file it may hold, as it's said: of many, and of one; and what a chooser takes of it. */
+  const KINDS = {
+    text: ['text', 'text', '.md,.markdown,.txt,text/markdown,text/plain'],
+    pdf: ['PDFs', 'a PDF', '.pdf,application/pdf'],
+    image: ['pictures', 'a picture', 'image/*'],
+    audio: ['audio', 'audio', 'audio/*'],
+    video: ['video', 'a video', 'video/*'],
+    other: ['other files', 'another kind of file', ''],
+  };
+  /** The kinds it holds, said in a list: PDFs and pictures. */
+  const holdsSaid = () => {
+    const of = holds.map((one) => KINDS[one]?.[0] ?? one);
+    return of.length > 1 ? `${of.slice(0, -1).join(', ')} and ${of.at(-1)}` : (of[0] ?? 'nothing');
+  };
+  /** Whether a file being put in it now (sent, then named in its data) is on its way. */
+  let adding = false;
+  /** Whether it takes a file dropped on it: taking files, holding none, or a page with nothing written on it. */
+  const takesFile = () => !pageOnly() && !adding && (!file || (writing === 'new' && !area.value.trim()));
+
+  /** What's waiting for the note to be seen as it says: its test, and what lets it go on. */
+  const waiting = new Set();
+  /** Waits till the note's seen as `test` says (given the note as seen), or `most` milliseconds pass. */
+  function seenSo(test, most) {
+    return new Promise((resolve) => {
+      if (seen && test(seen)) return resolve();
+      const one = {
+        test,
+        go: () => {
+          clearTimeout(late);
+          waiting.delete(one);
+          resolve();
+        },
+      };
+      const late = setTimeout(one.go, most);
+      waiting.add(one);
+    });
+  }
+
+  // Its reader loaded, it's drawn as it's seen: till then, nothing.
+  import('./reader.js').then(
+    (loaded) => {
+      reader = loaded;
+      mixer.onChange(seenNow);
+    },
+    (error) => problem(error, 'Its reader couldn’t be loaded'),
+  );
+  function seenNow(now) {
+    seen = now;
+    seens += 1;
+    data = now.data ?? {};
+    const had = holds.join();
+    holds = Array.isArray(now.options?.holds) ? now.options.holds : Object.keys(KINDS);
+    file = now.files?.[fileOf(data) ?? ''] ?? null;
+    for (const one of [...waiting]) if (one.test(now)) one.go();
+    const text = textOf(now);
+    if (text === null) {
+      // A file it doesn't write in (a photo, a PDF, text too large) is drawn as it is, and never written over.
+      const sign = JSON.stringify([file.name, file.changed, holds]);
+      if (shown !== sign) showFile(sign);
+      return;
+    }
+    if (shown !== null) {
+      // Holding text again (a file replaced), it's drawn anew.
+      shown = null;
+      drawn = undefined;
+    }
+    if (!file && !holds.includes('text')) {
+      // Holding none, and taking no text, it's where a file is dropped, or chosen.
+      if (!zoned || had !== holds.join()) blankFile(drawn === undefined);
+      return;
+    }
+    if (zoned) {
+      // Taking text again, holding none, it's a page to write on.
+      zoned = false;
+      drawn = undefined;
+    }
+    if (text !== drawn) {
+      const at = mine.indexOf(text);
+      if (at !== -1) {
+        // Text kept from here (what's written, or a box ticked) is what's shown already.
+        mine = mine.slice(at);
+        drawn = text;
+      } else if (writing && (dirty() || keeping || want !== null)) {
+        // Another's text, come while something's written and not yet kept: what's written stays, kept over it.
+        source = drawn = text;
+        foreign = true;
+        saying();
+      } else return draw(text, drawn === undefined);
+    }
+    // What it holds may have changed with no text changing (its file's name, what its type has it hold).
+    buttons();
+  }
+
+  /** Lets go of what was drawn, and of what was being written and kept of it: it's drawn anew. */
+  function anew() {
+    drawing += 1;
+    unmention();
+    unmention = () => {};
+    quiet();
+    clearTimeout(timer);
+    clearTimeout(again);
+    timer = 0;
+    want = null;
+    ahead = null;
+    unkept = '';
+    warned = false;
+    foreign = false;
+    keptOnce = false;
+    writing = '';
+    mine = [];
+    zoned = false;
+    shown = null;
+    area.remove();
+    preview.replaceChildren();
+    column.classList.remove('wide', 'fills');
+    empty.hidden = true;
+  }
+  /** Draws its text, read as a page, or, with none, its page to write on; `opened`, as the note opens. */
+  function draw(text, opened = false) {
+    anew();
+    source = drawn = text;
+    if (!text.trim()) {
+      // None: a page to write on. Opened, its object gives it the keyboard, so what's typed writes it.
+      blankPage(text);
+      if (opened && leads() && unfocused()) area.focus({ preventScroll: true });
+      return;
+    }
+    about.hidden = false;
+    drop.hidden = true;
+    textShown(text);
+    buttons();
+    saying();
+    focusNext();
+  }
+  /** Its page to write on, for one with no text, and under it whether what's written is kept (and, taking files, Add a file…). */
+  function blankPage(text) {
+    writing = 'new';
+    about.hidden = true;
+    drop.hidden = false;
+    area.value = text;
+    drop.prepend(area);
+    grow();
+    buttons();
+    saying();
+  }
+  /**
+   * Holding none, and taking no text: where a file is dropped, saying which it takes, or chosen (Choose a file…,
+   * given the keyboard as its object opens, when it leads).
+   */
+  function blankFile(opened = false) {
+    anew();
+    source = null;
+    drawn = '';
+    zoned = true;
+    about.hidden = true;
+    drop.hidden = true;
+    empty.hidden = false;
+    const one = holds.length === 1 && holds[0] !== 'other' ? KINDS[holds[0]]?.[1] : null;
+    empty.querySelector('.ask').textContent = one ? `Drop ${one} here` : holds.includes('other') ? 'Drop a file here' : `Drop a file here: ${holdsSaid()}`;
+    buttons();
+    if (opened && leads() && unfocused()) document.getElementById('choose').focus({ preventScroll: true });
+  }
+  /** Draws a file it doesn't write in, as its reader does, as wide as its window, and what's said of it above. */
+  function showFile(sign) {
+    anew();
+    source = null;
+    drawn = undefined;
+    shown = sign;
+    about.hidden = false;
+    drop.hidden = true;
+    const kind = reader.kindOf(file);
+    column.classList.add('wide');
+    column.classList.toggle('fills', kind === 'pdf');
+    buttons();
+    void reader.showFile(preview, file, { download }).catch((error) => problem(error));
+  }
+  /** Its text drawn in the preview, as its kind is: Markdown as a page, read; a CSV as a table; any other as it's written. */
+  function textShown(text) {
+    const page = document.createElement('div');
+    page.className = 'page';
+    preview.append(page);
+    const kind = kindNow();
+    if (kind !== 'markdown') {
+      // Drawn by its reader from its text, as it is now, never read again from its address.
+      void reader.showFile(page, { ...file, text }, { download }).catch((error) => problem(error));
+      return;
+    }
+    page.innerHTML = markdown(text);
+    pictures(page);
+    mentions(page);
+    ticks(page, text);
+    reachable();
+  }
+  /** Downloads its file, where the browser saves what's downloaded. */
+  const download = () => {
+    if (data.file) void mixer.download(data.file).catch((error) => problem(error, 'Couldn’t download it'));
+  };
+
+  // Writing. What's written is kept as the note's text, the rest of its data as it was last seen, most of a second
+  // after typing stops, and at once when the page, or the view, is left, or on Escape or ⌘S. Written on its page to
+  // write on while the note's still Untitled, or named after its first line, the note is named after that line as it's
+  // written. While it's on its way, what's typed wins over what comes back. What it mentions is linked once it's kept.
+  /** The text waiting to be kept, once what's on its way is; null, none. */
+  let want = null;
+  /** The text last asked to be kept, kept or not yet: what a box ticked next changes. */
+  let ahead = null;
+  let keeping = false;
+  /** Why the text last sent wasn't kept; '' when it was. */
+  let unkept = '';
+  /** Whether Escape has said what's written isn't kept: pressed again, it closes all the same. */
+  let warned = false;
+  /** Whether anything's been kept from here, so "Saved" means something. */
+  let keptOnce = false;
+  let timer = 0;
+  /** When what wasn't kept is tried again. */
+  let again = 0;
+  /** Whether another's text came while what's written was being kept: it's kept again, over it. */
+  let foreign = false;
+  /** Whether what's written differs from what's kept, or on its way. */
+  const dirty = () => Boolean(writing) && area.value !== (want ?? source ?? '');
+  /** The name its first line gives the note, written on its page to write on, while it's Untitled, or named after
+   *  that line as it was kept: as that line's written, the note follows it. Null for any other. */
+  function following(text) {
+    if (writing !== 'new' || ![titleOf(source ?? ''), 'Untitled', ''].includes(seen?.object.name ?? '')) return null;
+    // With no words left, it keeps the name it has.
+    return titleOf(text) || null;
+  }
+  /** Keeps text as the note's, one at a time, the latest last. */
+  async function keepText(text) {
+    if (source === null) return;
+    want = text;
+    ahead = text;
+    clearTimeout(again);
+    if (keeping) return;
+    keeping = true;
+    saying();
+    let round = drawing;
+    let sending = null;
+    let retried = false;
+    try {
+      while (want !== null) {
+        // Drawn anew since (another's text), what's waiting is written from that.
+        if (round !== drawing) (round = drawing), (retried = false);
+        sending = want;
+        want = null;
+        // Kept already, it's kept; a page with nothing on it, of a note with no text, makes none.
+        if (sending === source || (!source && !sending.trim())) continue;
+        const titled = following(sending);
+        const at = seens;
+        foreign = false;
+        mine.push(sending);
+        // What's written is the note's file, written whole in its place; what it mentions, its links, is read from it as
+        // it's kept (its block type's fileChanged).
+        // Named as it's first written, after what it says (its title), or the note's name; never renamed after.
+        const name = fileOf(data) ?? `${stemOf(titleOf(sending) || seen.object.name)}.md`;
+        try {
+          await mixer.set({ ...data, file: { $file: name } }, { files: { [name]: sending } });
+        } catch (error) {
+          // Drawn anew meanwhile, it's let go. Refused, for its text having changed since it was seen (written elsewhere,
+          // an agent's), it's tried again, once, as soon as it's seen as it is.
+          if (round !== drawing) continue;
+          if (retried) throw error;
+          retried = true;
+          await seenSo(() => seens > at, 1000);
+          if (want === null) want = sending;
+          continue;
+        }
+        retried = false;
+        keptOnce = true;
+        // Drawn anew meanwhile, it shows what's seen.
+        if (round !== drawing) continue;
+        // Another's text, come as it was kept, may have been kept after it: it's kept again, so what's written is.
+        if (foreign) {
+          if (want === null) want = sending;
+          continue;
+        }
+        source = drawn = sending;
+        // Named after the line before, the note is named after this one, and seen so before anything more is set.
+        if (titled && titled !== seen.object.name) await renamed(titled);
+      }
+      unkept = '';
+      if (warned) quiet();
+      warned = false;
+    } catch (error) {
+      unkept = error instanceof Error ? error.message : String(error);
+      // Tried again a few seconds on, or at the next thing typed.
+      if (want === null) want = sending;
+      again = setTimeout(() => want !== null && !keeping && keepText(want), 4000);
+    } finally {
+      keeping = false;
+      saying();
+    }
+  }
+  /** Renames its object, and waits till it's seen renamed (a moment): set before, what's kept, or linked, next would
+   *  be refused, the note changed since it was seen. */
+  async function renamed(name) {
+    const before = seen.object.name;
+    try {
+      // From the name it had: renamed meanwhile (by its header), it keeps that one.
+      await mixer.rename(seen.object.id, name, { was: before });
+    } catch {
+      return;
+    }
+    await seenSo((now) => now.object.name !== before, 2000);
+  }
+  /** Keeps what's written soon, or, `now`, at once. */
+  function soon(now = false) {
+    clearTimeout(timer);
+    timer = 0;
+    if (!writing) return;
+    if (now || !dirty()) {
+      if (dirty() || (want !== null && !keeping)) keepText(area.value);
+      return saying();
+    }
+    timer = setTimeout(() => {
+      timer = 0;
+      keepText(area.value);
+    }, 400);
+    saying();
+  }
+  /** Says whether what's written is kept, under its page to write on or beside Done: as it's kept, once something's
+   *  been written; read, only that what was kept (a box ticked) wasn't. */
+  function saying() {
+    const words = unkept ? 'Not saved' : keeping || timer || dirty() ? 'Saving…' : keptOnce ? 'Saved' : '';
+    const here = writing === 'new' ? dropSaid : aboutSaid;
+    for (const said of [aboutSaid, dropSaid]) {
+      const now = said === here && (writing || unkept) ? words : '';
+      // Changed only when what it says changes: anything changed in the page lays out what's written again, which,
+      // with much written, is slow (Safari).
+      if (said.textContent !== now) said.textContent = now;
+      said.classList.toggle('failed', now !== '' && Boolean(unkept));
+      said.title = now !== '' && unkept ? `${unkept}. Keep typing, or press ⌘S, to try again.` : '';
+    }
+  }
+  /**
+   * What shows beside what's said: Done, while its text is written in; else Edit, its text read. Holding files, its
+   * file's name and size, and Download and Replace…; holding none, Add a file…, under a page with nothing on it.
+   */
+  function buttons() {
+    const files = !pageOnly();
+    const text = source !== null;
+    doneButton.hidden = !text || writing !== 'edit';
+    editButton.hidden = !text || writing !== '';
+    downloadButton.hidden = !files || !file;
+    replaceButton.hidden = !files || !file;
+    attachButton.hidden = !takesFile() || zoned;
+    aboutName.hidden = !files || !file;
+    if (files && file) {
+      const facts = document.createElement('span');
+      facts.className = 'facts';
+      const large = WRITTEN.has(kindNow()) && typeof file.text !== 'string';
+      facts.textContent = ` · ${reader.sizeOf(file.size)}${large ? ' · too large to write in here' : ''}`;
+      aboutName.replaceChildren(file.name, facts);
+      aboutName.title = `${file.name}, in ${seen?.folder ?? 'its folder'}`;
+    }
+    picker.accept = holds.includes('other') ? '' : holds.map((one) => KINDS[one]?.[2] ?? '').filter(Boolean).join(',');
+  }
+  /** Writes in its text: as it is, in place of what's drawn of it; the caret, given where (a click in what's drawn, a
+   *  key typed on it), there. */
+  function edit(at = null) {
+    if (writing || source === null) return;
+    writing = 'edit';
+    // "Saved" says what's written here is: nothing yet.
+    keptOnce = false;
+    unmention();
+    unmention = () => {};
+    quiet();
+    // What was last asked to be kept (a box just ticked), kept or on its way: set while it's out of the page, as
+    // Safari, given long text by script in the page, is slow at every key typed in it after.
+    area.remove();
+    area.value = ahead ?? source;
+    preview.replaceChildren(area);
+    buttons();
+    saying();
+    grow();
+    // The caret at its start, where it's seen from; then, all of it in sight, at its end, as a tap below the text
+    // puts it, so what's typed goes on from it (taller, typing there would take the view away from what was read).
+    area.focus({ preventScroll: true });
+    // Given where, the caret's there, its line in sight, where it was being read.
+    if (at !== null) {
+      const to = Math.min(at, area.value.length);
+      area.setSelectionRange(to, to);
+      return caretInSight();
+    }
+    area.setSelectionRange(0, 0);
+    area.scrollTop = 0;
+    // Given the keyboard, the page is brought into sight from its top; Done above it is too.
+    about.scrollIntoView({ block: 'nearest' });
+    const typed = area.value;
+    const sight = new IntersectionObserver(([entry]) => {
+      sight.disconnect();
+      const whole = entry.intersectionRatio > 0.99 && area.scrollHeight <= area.clientHeight + 1;
+      if (whole && writing === 'edit' && area.value === typed && area.selectionStart === 0 && area.selectionEnd === 0) area.setSelectionRange(area.value.length, area.value.length);
+    });
+    sight.observe(area);
+  }
+  /** Stops writing: what's written is kept, and drawn as its text is; with nothing left, its page to write on. */
+  function done() {
+    if (writing !== 'edit') return;
+    soon(true);
+    writing = '';
+    const text = want ?? area.value;
+    preview.replaceChildren();
+    if (!text.trim()) {
+      blankPage(text);
+      return area.focus({ preventScroll: true });
+    }
+    textShown(text);
+    buttons();
+    saying();
+    next = 'edit';
+    focusNext();
+  }
+  /** The page to write on, as tall as what's written in it, the note scrolling as one: measured without moving what's
+   *  in sight. Whether it's another height now. */
+  function grow(shrinks = true) {
+    const was = area.offsetHeight;
+    const scroller = document.scrollingElement ?? document.documentElement;
+    const top = scroller.scrollTop;
+    // Only what's taken away can make it shorter: measured anew then, which is slow with much written.
+    if (shrinks) area.style.height = 'auto';
+    if (shrinks || area.scrollHeight > area.clientHeight) area.style.height = `${area.scrollHeight}px`;
+    // Measured shorter a moment, the note was scrolled back as far as it then could be: it's put back where it was.
+    if (scroller.scrollTop !== top) scroller.scrollTop = top;
+    return area.offsetHeight !== was;
+  }
+  /** Brings the line the caret's on into sight: the note scrolls to it (or, shown as tall as it is in another view,
+   *  that view does). */
+  const mark = document.createElement('div');
+  mark.setAttribute('aria-hidden', 'true');
+  mark.style.cssText = 'position:absolute;left:0;width:1px;pointer-events:none;visibility:hidden';
+  function caretInSight() {
+    if (document.activeElement !== area) return;
+    const box = area.getBoundingClientRect();
+    const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 24;
+    let top = area.scrollHeight - lineHeight;
+    // Not at the end, where the caret is is measured on a copy of what's written up to it.
+    if (area.selectionEnd < area.value.length) {
+      const copy = document.createElement('div');
+      const style = getComputedStyle(area);
+      copy.style.cssText = `position:absolute;visibility:hidden;top:0;left:0;width:${box.width}px;font:${style.font};line-height:${style.lineHeight};padding:${style.padding};white-space:pre-wrap;overflow-wrap:anywhere;tab-size:${style.tabSize}`;
+      copy.textContent = area.value.slice(0, area.selectionEnd);
+      const at = document.createElement('span');
+      at.textContent = '​';
+      copy.append(at);
+      document.body.append(copy);
+      top = at.offsetTop;
+      copy.remove();
+    }
+    mark.style.top = `${box.top + scrollY + top - 8}px`;
+    mark.style.height = `${lineHeight + 24}px`;
+    document.body.append(mark);
+    mark.scrollIntoView({ block: 'nearest' });
+  }
+  // Measured once a frame, however much is typed in it: what was taken away (it may be shorter), and whether the
+  // caret's line was moved.
+  let growing = 0;
+  let shrinks = false;
+  let moved = false;
+  area.addEventListener('input', (event) => {
+    if (!writing) return;
+    // Something written on its page, it's text it holds: a file is no longer put in its place.
+    if (writing === 'new') attachButton.hidden = !takesFile();
+    const how = event.inputType ?? '';
+    shrinks ||= !/^insert/.test(how);
+    // Typed within a line, the caret stays where it's seen: it's brought into sight only when the lines move.
+    moved ||= area.selectionEnd === area.value.length || !/^insertText|^insertCompositionText/.test(how);
+    growing ||= requestAnimationFrame(() => {
+      growing = 0;
+      if (writing && (grow(shrinks) || moved)) caretInSight();
+      shrinks = moved = false;
+    });
+    soon();
+  });
+  area.addEventListener('keyup', (event) => /^(Arrow|Page|Home$|End$|Enter$)/.test(event.key) && caretInSight());
+  area.addEventListener('blur', () => soon(true));
+  // Leaving the view (a click elsewhere, ✕, the bar) and Escape, which closes the window, keep what's written first.
+  addEventListener('blur', () => soon(true));
+  addEventListener('pagehide', () => soon(true));
+  addEventListener('keydown', (event) => {
+    // ⌘S keeps what's written at once, or what wasn't kept (a box ticked): never the browser saving the page.
+    if (event.key === 's' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      if (writing) soon(true);
+      else if (want !== null && !keeping) keepText(want);
+      return;
+    }
+    if (!writing) return;
+    // Escape closes the window, and this view with it, before what's written could be kept: it waits till it is (a
+    // moment), then goes on to the window. Not kept, it says so, and Escape pressed again closes it all the same.
+    if (event.key === 'Escape' && !event.isComposing && (dirty() || keeping || want !== null) && !(unkept && warned)) {
+      event.preventDefault();
+      soon(true);
+      const started = Date.now();
+      const after = () => {
+        if (keeping && Date.now() - started < 4000) return setTimeout(after, 30);
+        if (keeping || (want === null && !unkept)) return document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        warned = true;
+        problem(`${unkept || 'It wasn’t kept'}. Press Escape again to close without saving it`, 'Couldn’t save what’s written');
+        state.scrollIntoView({ block: 'nearest' });
+      };
+      setTimeout(after, 30);
+      return;
+    }
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && writing === 'edit') {
+      event.preventDefault();
+      done();
+    }
+  }, true);
+  // Tapped below what's written, in the room the note gives it, the page has the keyboard, at its end.
+  addEventListener('pointerdown', (event) => {
+    if (!writing || event.button !== 0 || ![document.documentElement, document.body, column, drop, preview].includes(event.target)) return;
+    if (event.clientY < area.getBoundingClientRect().bottom) return;
+    event.preventDefault();
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(area.value.length, area.value.length);
+    caretInSight();
+  });
+  // Given the keyboard with nothing in it holding it (the window coming back to it), its page to write on has it.
+  addEventListener('focus', (event) => {
+    if (event.target === window && writing === 'new' && unfocused()) setTimeout(() => writing === 'new' && unfocused() && area.focus());
+  });
+  editButton.addEventListener('click', () => edit());
+  doneButton.addEventListener('click', done);
+  /** Whether what's shown is written in at a click or a key: its text, read. */
+  const editable = () => !writing && source !== null;
+  // Clicked in what's drawn of it, it's written in, the caret where it was clicked; a link, a button, a box, a summary,
+  // or words selected by dragging keep what they do.
+  preview.addEventListener('click', (event) => {
+    const box = event.target.closest?.('#preview > .page');
+    if (!box || event.button !== 0 || event.defaultPrevented || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || !editable()) return;
+    if (event.target.closest('a, button, input, label, summary, audio, video, select, textarea') || !getSelection().isCollapsed) return;
+    edit(placeOf(box, event.clientX, event.clientY, ahead ?? source));
+    if (writing === 'edit') entered = { at: area.selectionStart, time: event.timeStamp };
+  });
+  // Clicked again there at once (a double or triple click), what was clicked in what's drawn is selected, its word or
+  // its line, not what's written under the pointer now, drawn otherwise.
+  let entered = null;
+  area.addEventListener('mousedown', (event) => {
+    const was = entered;
+    // Its view may have moved under the pointer, its line brought into sight: the clicks were counted where they were.
+    if (event.detail < 2 || event.button !== 0 || !was || event.timeStamp - was.time > 1000) return (entered = null);
+    event.preventDefault();
+    const text = area.value;
+    let from = was.at;
+    let to = was.at;
+    if (event.detail === 2) {
+      const kind = (c) => (c === undefined || c === '\n' ? '' : /[\p{L}\p{N}_]/u.test(c) ? 'w' : /\s/.test(c) ? 's' : c);
+      const like = kind(text[to]) === 'w' || kind(text[to - 1]) !== 'w' ? kind(text[to]) || kind(text[to - 1]) : 'w';
+      while (from > 0 && like && kind(text[from - 1]) === like) from--;
+      while (to < text.length && like && kind(text[to]) === like) to++;
+    } else {
+      from = text.lastIndexOf('\n', from - 1) + 1;
+      to = text.indexOf('\n', to);
+      to = to < 0 ? text.length : to + 1;
+    }
+    area.setSelectionRange(from, to);
+  });
+  // A letter typed on it, with nothing else taking the key (a field; Space, which scrolls), is written at its end.
+  addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || [...event.key].length !== 1 || event.key === ' ' || !editable()) return;
+    if (document.activeElement?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+    event.preventDefault();
+    edit(Infinity);
+    if (document.activeElement === area && document.execCommand('insertText', false, event.key)) return;
+    area.setRangeText(event.key, area.selectionStart, area.selectionEnd, 'end');
+    area.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: event.key }));
+  });
+  /** Where in its text a point in what's drawn of it is: where it's drawn, when what's drawn is the text as it is; else
+   *  where the words around it in its run of text are, found as many times before as they're drawn before it; else its
+   *  end. */
+  function placeOf(box, x, y, text) {
+    const point = document.caretRangeFromPoint?.(x, y);
+    const position = point ? null : document.caretPositionFromPoint?.(x, y);
+    const node = point?.startContainer ?? position?.offsetNode;
+    const offset = point?.startOffset ?? position?.offset ?? 0;
+    if (node?.nodeType !== Node.TEXT_NODE || !box.contains(node)) return text.length;
+    const range = document.createRange();
+    range.setStart(box, 0);
+    range.setEnd(node, offset);
+    const at = range.toString().length;
+    const shownText = box.textContent;
+    if (shownText === text) return at;
+    const after = node.data.slice(offset, offset + 24);
+    const before = node.data.slice(Math.max(0, offset - 24), offset);
+    for (const [words, into] of [[before + after, before.length], [after, 0], [before, before.length]]) {
+      if (words.trim().length < 3) continue;
+      let times = 0;
+      for (let i = shownText.indexOf(words); i !== -1 && i < at - into; i = shownText.indexOf(words, i + 1)) times++;
+      let found = -1;
+      for (let i = 0; i <= times; i++) {
+        const next = text.indexOf(words, found + 1);
+        if (next === -1) break;
+        found = next;
+      }
+      if (found !== -1) return found + into;
+    }
+    return text.length;
+  }
+  // Narrower or wider, what's written wraps anew.
+  addEventListener('resize', () => writing && requestAnimationFrame(grow));
+
+  /** A page's task boxes (`- [ ] …`) tick, each its line in the text: what's kept is the text with its box ticked or
+   *  not. They're found in the text in the order they're drawn, read as the page reads it (code, comments, and front
+   *  matter passed over); when they can't all be, none ticks. */
+  function ticks(page, text) {
+    const boxes = [...page.querySelectorAll('li.task > input')];
+    for (const box of boxes) box.setAttribute('aria-label', box.nextElementSibling?.textContent.trim() || 'Task');
+    if (text === null || boxes.length === 0) return;
+    const spots = spotsOf(text);
+    if (spots.length !== boxes.length) return;
+    boxes.forEach((box, n) => {
+      box.disabled = false;
+      box.dataset.at = String(spots[n]);
+    });
+  }
+  /** Where each task's box is in the text (the character between its brackets), in order, its blocks read as
+   *  `markdown` reads them. */
+  function spotsOf(text) {
+    const lines = text.split('\n');
+    const starts = [];
+    for (let i = 0, at = 0; i < lines.length; at += lines[i++].length + 1) starts.push(at);
+    const spots = [];
+    const TASK = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\]\s/;
+    const task = (n) => {
+      const found = TASK.exec(lines[n]);
+      if (found) spots.push(starts[n] + found[1].length + 1);
+    };
+    /** Past the fence opened at line n: the line after the one closing it. */
+    const fenced = (n, bare = (line) => line) => {
+      const fence = FENCE.exec(bare(lines[n]))[1];
+      for (n++; n < lines.length && !bare(lines[n]).trim().startsWith(fence); n++);
+      return n + 1;
+    };
+    // Front matter isn't the page's.
+    let i = lines[0]?.trim() === '---' ? lines.findIndex((line, n) => n > 0 && line.trim() === '---') + 1 : 0;
+    let listed = false;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (line.trim() === '') {
+        i++;
+        continue;
+      }
+      const afterList = listed;
+      listed = false;
+      if (/^\s*%%/.test(line) && !/^\s*%%.*?%%/.test(line)) {
+        for (i++; i < lines.length && !lines[i].includes('%%'); i++);
+        i++;
+      } else if (/^\s{0,3}<!--/.test(line)) {
+        if (!line.slice(line.indexOf('<!--') + 4).includes('-->')) for (i++; i < lines.length && !lines[i].includes('-->'); i++);
+        i++;
+      } else if (INDENTED.test(line) && !afterList) {
+        while (i < lines.length && (INDENTED.test(lines[i]) || lines[i].trim() === '')) i++;
+      } else if (FENCE.test(line)) i = fenced(i);
+      else if (RULE.test(line) || HEADING.test(line) || TAGGED.test(line) || FOLDING.test(line)) i++;
+      else if (ITEM.test(line)) {
+        // Its items, and what's indented under each: its words, or, after a blank line, its blocks (a quote's tasks).
+        let inside = 0;
+        let open = false;
+        while (i < lines.length) {
+          const marked = ITEM.exec(lines[i]);
+          if (marked) {
+            inside = widthOf(marked[1]) + marked[0].length - marked[1].length;
+            open = false;
+            task(i++);
+          } else if (lines[i].trim() === '') {
+            let j = i;
+            while (j < lines.length && lines[j].trim() === '') j++;
+            if (j === lines.length || !(ITEM.test(lines[j]) || widthOf(lines[j]) >= inside)) break;
+            open = !ITEM.test(lines[j]);
+            i = j;
+          } else if (FENCE.test(lines[i]) && widthOf(lines[i]) >= 2) {
+            i = fenced(i);
+            open = true;
+          } else if (widthOf(lines[i]) >= 2) {
+            if (open) task(i);
+            i++;
+          } else break;
+        }
+        listed = true;
+      } else if (QUOTE.test(line)) {
+        const bare = (one) => one.replace(/^(\s*>)+\s?/, '');
+        while (i < lines.length && QUOTE.test(lines[i])) {
+          if (FENCE.test(bare(lines[i]))) i = Math.min(fenced(i, bare), lines.length);
+          else task(i++);
+        }
+      } else if (ROW.test(line) && UNDER.test(lines[i + 1] ?? '')) {
+        for (i += 2; i < lines.length && lines[i].trim() !== '' && lines[i].includes('|'); i++);
+      } else {
+        // A paragraph, to a blank line or a block it's cut short by, or, a comment open in it, to the line closing it.
+        let marks = 0;
+        let first = true;
+        while (i < lines.length) {
+          const open = marks % 2 === 1 && lines.slice(i).some((one) => one.includes('%%'));
+          if (!open) {
+            if (lines[i].trim() === '') break;
+            if (!first && SETEXT.test(lines[i])) {
+              i++;
+              break;
+            }
+            if (!first && startsBlock(lines, i)) break;
+          }
+          marks += uncoded(lines[i]).split('%%').length - 1;
+          first = false;
+          i++;
+        }
+      }
+    }
+    return spots;
+  }
+  // A box clicked is ticked without taking the keyboard, so nothing scrolls under the pointer as it's clicked.
+  preview.addEventListener('mousedown', (event) => event.target.matches?.('li.task > input:enabled') && event.preventDefault());
+  preview.addEventListener('change', (event) => {
+    const box = event.target.closest?.('li.task > input');
+    if (!box || source === null || writing) return;
+    const at = Number(box.dataset.at);
+    const text = ahead ?? source;
+    if (!/[ xX]/.test(text[at] ?? '')) return;
+    box.parentElement.classList.toggle('done', box.checked);
+    keepText(text.slice(0, at) + (box.checked ? 'x' : ' ') + text.slice(at + 1));
+  });
+
+  /** Each box of the page that scrolls sideways (code, a table) is reached with Tab, and scrolled with the arrow keys,
+   *  while there's more of it than shows; Safari reaches none on its own. */
+  function reachable() {
+    for (const box of preview.querySelectorAll('.page pre, .page .table')) {
+      fades(box);
+      const scrolls = box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1;
+      if (scrolls === box.hasAttribute('tabindex')) continue;
+      if (!scrolls) {
+        box.removeAttribute('tabindex');
+        box.removeAttribute('role');
+        box.removeAttribute('aria-label');
+        continue;
+      }
+      box.tabIndex = 0;
+      box.setAttribute('role', 'region');
+      box.setAttribute('aria-label', box.matches('pre') ? 'Code' : 'Table');
+    }
+  }
+  addEventListener('resize', reachable);
+
+  /** A box scrolling sideways (a wide table, a long line of code) fades out at each edge it has more past, as it's
+   *  scrolled too. */
+  function fades(box) {
+    const fade = () => {
+      const more = box.scrollWidth - box.clientWidth;
+      box.classList.toggle('fade-left', more > 1 && box.scrollLeft > 1);
+      box.classList.toggle('fade-right', more > 1 && box.scrollLeft < more - 1);
+    };
+    if (!box.dataset.fades) {
+      box.dataset.fades = 'yes';
+      box.addEventListener('scroll', fade, { passive: true });
+    }
+    fade();
+  }
+
+  // Markdown, read as a note: its text escaped first, so only these tags are ever made.
+  const escape = (text) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  /** Bold, italics, and struck-through words. */
+  const emphasis = (html) =>
+    html
+      .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, '<strong>$2</strong>')
+      .replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?!\w)/g, '$1<em>$2</em>')
+      .replace(/(^|[^_\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1<em>$2</em>')
+      .replace(/~~(?=\S)([^~\n]*?\S)~~/g, '<s>$1</s>')
+      // Highlighted, as Obsidian writes it: between marks standing apart from words (not `x==1 and y==2`).
+      .replace(/(^|[^\w=])==(?=\S)([^=\n]*?\S)==(?![\w=])/g, '$1<mark>$2</mark>');
+  /** A link to a page elsewhere (escaped already), opening in a new tab, its address shown on hover; a mention of an
+   *  object in Mixer (`mixer://<its id>`), opening it; any other (a mail address, a file beside it) its words, dotted
+   *  under, its address on hover. */
+  const link = (href, words) => {
+    if (/^https?:\/\//i.test(href)) return `<a href="${href}" title="${href}" target="_blank" rel="noopener noreferrer">${words}</a>`;
+    const object = /^mixer:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(href)?.[1];
+    if (object) return `<a href="${href}" data-object="${object.toLowerCase()}" title="Open in Mixer">${words}</a>`;
+    return `<span class="link" title="${href}">${words}</span>`;
+  };
+  // Code, escaped marks, and links are held aside while emphasis is read, so it never changes them.
+  function inline(text) {
+    const held = [];
+    const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
+    const back = (html) => html.replace(/\u0000(\d+)\u0000/g, (_, i) => back(held[Number(i)] ?? ''));
+    /** A value for an attribute: what's held in it only its words, its tags taken out, so nothing in it (a quote of the
+     *  tags) is ever more than the value. */
+    const attr = (value) => back(value).replace(/<[^>]*>/g, '');
+    /** A link, its address an attribute's value. */
+    const linked = (href, words) => link(attr(href), words);
+    // A NUL in the text is no character, never one of the marks holding what's aside.
+    const raw = text
+      .replace(/\u0000/g, '\uFFFD')
+      // Code: between runs of as many backticks (``a `b` c``), a space at both ends taken off.
+      .replace(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g, (_, ticks, code) => hold(`<code>${escape(/^ .*[^ ].* $/.test(code) ? code.slice(1, -1) : code)}</code>`))
+      // A mark after a backslash is only itself.
+      .replace(/\\([!-\/:-@[-`{-~])/g, (_, mark) => hold(escape(mark)))
+      // A character written as HTML writes it (`&amp;`, `&copy;`, `&#8212;`) is that character; a mark (`&#42;`, `&lt;`)
+      // only itself, never Markdown's, but for an & (an address's).
+      .replace(/&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});/gi, (found) => {
+        const character = entity(found);
+        return /^[!-%'-\/:-@[-`{-~]$/.test(character) ? hold(escape(character)) : character;
+      });
+    return back(
+      emphasis(
+        escape(raw)
+          // A comment, as Obsidian writes it (`%%…%%`), or in HTML (`<!-- … -->`), isn't shown.
+          .replace(/%%.*?%%|&lt;!--.*?--&gt;/g, '')
+          // A footnote's mark (`[^1]`), its number in the page, when the page has its note.
+          .replace(/\[\^([^\]\s]+)\]/g, (found, id) => (footnotes.has(id) ? hold(footnoteRef(id)) : found))
+          // HTML's line break, and a link written in HTML (`<a href="https://…">words</a>`), as Markdown's are.
+          .replace(/&lt;br\s*\/?&gt;/gi, () => hold('<br>'))
+          // A line that's only a block's tag in HTML (`<p align="center">`, `</div>`), round what's in it, is nothing.
+          .replace(/^\s*&lt;\/?(div|p|center)(?:\s(?:(?!&gt;).)*?)?&gt;\s*$/i, '')
+          // A picture written in HTML (`<img src="https://…" width="200">`), as Markdown's is.
+          // Its width and height, in pixels, are kept: a README's logo is drawn as small as it says.
+          .replace(/&lt;img\s(?:(?!&gt;).)*?&gt;/gi, (found) => {
+            const src = /\ssrc=(&quot;|&#39;)(https?:\/\/.*?)\1/i.exec(found)?.[2];
+            const alt = /\salt=(&quot;|&#39;)(.*?)\1/i.exec(found)?.[2] ?? '';
+            const sizes = ['width', 'height'].map((side) => {
+              const n = new RegExp(`\\s${side}=(&quot;|&#39;)?(\\d{1,5})(px)?\\1(?=\\s|/|&gt;)`, 'i').exec(found)?.[2];
+              return n ? ` ${side}="${n}"` : '';
+            }).join('');
+            return src ? hold(`<img src="${attr(src)}" alt="${attr(alt)}" title="${attr(alt)}"${sizes} decoding="async">`) : found;
+          })
+          // A part folded in HTML on one line (`<details><summary>More</summary>…</details>`): its summary opens it.
+          .replace(/&lt;details(?:\s(?:(?!&gt;).)*?)?&gt;\s*&lt;summary(?:\s(?:(?!&gt;).)*?)?&gt;(.*?)&lt;\/summary&gt;(.*?)&lt;\/details\s*&gt;/gi, (_, summary, words) =>
+            `${hold('<details class="folded"><summary>')}${summary.trim() || 'Details'}${hold('</summary>')}${words}${hold('</details>')}`)
+          // Words marked in HTML on one line, as GitHub shows them: keys (`<kbd>⌘</kbd>`), raised or lowered, underlined,
+          // and the like, drawn so; a span, a font, or a div, only its words.
+          .replace(INLINE_HTML, function marked(found, tag, words) {
+            const name = tag.toLowerCase();
+            const inner = words.replace(INLINE_HTML, marked);
+            return /^(span|font|div|p|center)$/.test(name) ? inner : `${hold(`<${name}>`)}${inner}${hold(`</${name}>`)}`;
+          })
+          .replace(/&lt;a\s(?:(?!&gt;).)*?href=(&quot;|&#39;)(.*?)\1(?:(?!&gt;).)*&gt;(.*?)&lt;\/a&gt;/gi, (_, quote, href, words) => hold(linked(href, emphasis(words))))
+          // A link to another note, as Obsidian writes it (`[[Note]]`, `[[Note|its words]]`, `![[picture.png]]`): its
+          // words, dotted under, what it links to on hover.
+          // A picture's size after its bar (`![[photo.png|300]]`) isn't words: its name is shown.
+          .replace(/(!?)\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/g, (_, shown, target, words) =>
+            hold(`<span class="link" title="${attr(target)}">${shown ? '🖼️ ' : ''}${(shown && /^\s*\d+(x\d+)?\s*$/.test(words ?? '') ? null : words) ?? target}</span>`))
+          // A picture on the web is shown; any other (a file beside it), its words, as a link's.
+          .replace(/!\[([^\]\n]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt, src) =>
+            hold(/^https?:\/\//i.test(src) ? `<img src="${attr(src)}" alt="${attr(alt)}" title="${attr(alt)}" decoding="async">` : linked(src, `🖼️ ${alt || 'Image'}`)))
+          // Its address may have brackets in it, a pair deep (a Wikipedia page's).
+          .replace(/\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+[^)]*)?\)/g, (_, words, href) => hold(linked(href, emphasis(words))))
+          // A link to an address defined by name, elsewhere on the page (`[words][name]`, `[name][]`, `[name]`).
+          .replace(/(!?)\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![(\[])/g, (found, shown, words, name) => {
+            const href = references.get(labelOf(name || words));
+            if (!href) return found;
+            if (shown) return hold(/^https?:\/\//i.test(href) ? `<img src="${attr(href)}" alt="${attr(words)}" title="${attr(words)}" decoding="async">` : linked(href, `🖼️ ${words}`));
+            return hold(linked(href, emphasis(words)));
+          })
+          .replace(/&lt;([a-z][a-z0-9+.-]*:(?:(?!&gt;)\S)+)&gt;/gi, (_, href) => hold(linked(href, href)))
+          // A mail address written between brackets (`<me@example.com>`), as a link to it.
+          .replace(/&lt;([^\s@&]+@[^\s@&]+\.[a-z]{2,})&gt;/gi, (_, address) => hold(linked(`mailto:${address}`, address)))
+          // An address written out (https://…, www.…), but for the stops after it (a sentence's period, a bracket
+          // closing round it).
+          .replace(/\b(https?:\/\/|www\.)(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s\u0000])+/gi, (found) => {
+            let url = found;
+            const opens = () => url.split('(').length - url.split(')').length;
+            // The ; of an & escaped here (`&amp;`) is the &'s.
+            const stop = () => /[.,;:!?*_~\]]$/.test(url) && !url.endsWith('&amp;');
+            while (stop() || (url.endsWith(')') && opens() < 0)) url = url.slice(0, -1);
+            if (/^www\.[^.]*$/i.test(url) || /^https?:\/\/$/i.test(url)) return found;
+            return hold(linked(/^www\./i.test(url) ? `https://${url}` : url, url)) + found.slice(url.length);
+          })
+          // A mention written out (mixer://<an id>), read as what it mentions is named, once that's known; till then, …
+          .replace(/\bmixer:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, (href) => hold(linked(href, '…').replace('<a ', '<a class="bare" '))),
+      ),
+    );
+  }
+  /** What a character written as HTML writes it (`&copy;`) is: read by a textarea, which makes no tags. A name only
+   *  starting with one HTML reads without its `;` (`&notit;`) is as written. */
+  const decoder = document.createElement('textarea');
+  const entity = (found) => {
+    decoder.innerHTML = found;
+    const character = decoder.value;
+    return character.length > 1 && character.endsWith(';') ? found : character;
+  };
+  /** A tag written in HTML, its words, and its end, on one line (escaped already). */
+  const INLINE_HTML = /&lt;(kbd|sub|sup|u|ins|del|s|mark|small|b|i|em|strong|abbr|cite|q|var|samp|span|font|div|p|center)(?:\s(?:(?!&gt;).)*?)?&gt;(.*?)&lt;\/\1\s*&gt;/gi;
+  const ITEM = /^(\s*)([-*+]|\d+[.)])\s+/;
+  const FENCE = /^\s*(```|~~~)/;
+  const INDENTED = /^( {4}|\t)/;
+  const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/;
+  /** A heading written in HTML, on a line of its own. */
+  const TAGGED = /^\s{0,3}<h([1-6])(?:\s[^>]*)?>(.*?)<\/h\1\s*>\s*$/i;
+  /** The start of a part folded in HTML (`<details open>`); and a line of its tags, its summary, or its end. */
+  const DETAILS = /^\s{0,3}<details(\s[^>]*)?>/i;
+  const FOLDING = /^\s{0,3}(<details(\s[^>]*)?>|<\/details\s*>|<summary(\s[^>]*)?>.*<\/summary>)\s*$/i;
+  const SETEXT = /^\s{0,3}(=+|-+)\s*$/;
+  const QUOTE = /^\s*>/;
+  const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+  const ROW = /^\s*\|?.*\|.*$/;
+  const UNDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  /** A table row's cells: split at its bars, but for one after a backslash (`a\|b`, in code too), which is a bar in its cell. */
+  const cellsOf = (line) => line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
+  /** Whether a paragraph's line starts a block instead: a numbered item only when it's numbered 1 (`2024. It was…`
+   *  goes on the paragraph). */
+  const startsBlock = (lines, i) =>
+    [FENCE, HEADING, TAGGED, DETAILS, QUOTE, RULE].some((kind) => kind.test(lines[i])) ||
+    (ITEM.test(lines[i]) && /^([-*+]|0*1[.)])$/.test(ITEM.exec(lines[i])[2])) ||
+    (ROW.test(lines[i]) && UNDER.test(lines[i + 1] ?? ''));
+
+  /** A list's items, nested by how far each is indented: each its words, the blocks under it (code, paragraphs), and
+   *  the items under it. An item numbered after bullets, or bulleted after numbers, starts another list. */
+  function list(items, from, depth) {
+    const ordered = /\d/.test(items[from].mark);
+    const start = ordered ? parseInt(items[from].mark, 10) : 1;
+    let out = '';
+    let count = 0;
+    let i = from;
+    while (i < items.length && items[i].indent >= depth) {
+      const item = items[i];
+      if (i > from && /\d/.test(item.mark) !== ordered) break;
+      count++;
+      const task = /^\[( |x|X)\]\s+/.exec(item.words);
+      const words = task ? item.words.slice(task[0].length) : item.words;
+      const done = task && task[1] !== ' ';
+      // Its words are read before its body, so their footnotes are numbered first.
+      const said = words.split('\n').map((one) => inline(one.trimEnd())).join('<br>');
+      const body = item.body.length ? markdown(item.body.join('\n'), false) : '';
+      out += task ? `<li class="task${done ? ' done' : ''}"><input type="checkbox" disabled${done ? ' checked' : ''}><span class="words">${said}</span>${body}` : `<li>${said}${body}`;
+      i++;
+      while (i < items.length && items[i].indent > item.indent) {
+        const [inner, next] = list(items, i, items[i].indent);
+        out += inner;
+        i = next;
+      }
+      out += '</li>';
+    }
+    if (!ordered) return [`<ul>${out}</ul>`, i];
+    // Numbers of three digits or more (`2024.`) have room for them.
+    const digits = String(start + count - 1).length;
+    const room = digits > 2 ? ` style="padding-left:calc(${digits + 1}ch + 8px)"` : '';
+    return [`<ol${start !== 1 ? ` start="${start}"` : ''}${room}>${out}</ol>`, i];
+  }
+  /** How wide a line's leading space is, a tab four spaces; and the line without `n` columns of it. */
+  const widthOf = (line) => /^\s*/.exec(line)[0].replace(/\t/g, '    ').length;
+  const dedent = (line, n) => line.replace(/^\s*/, (space) => space.replace(/\t/g, '    ').slice(n));
+
+  function markdown(text, top = true) {
+    let lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const out = [];
+    let i = 0;
+    if (top) {
+      footnotes.clear();
+      references.clear();
+    }
+    // Its front matter, a block of YAML between two lines of `---` at its start: each name beside its value, or, when
+    // it says more than names and values, as it's written.
+    const end = top && lines[0].trim() === '---' ? lines.indexOf('---', 1) : -1;
+    if (end > 0) {
+      const facts = frontOf(lines.slice(1, end));
+      if (facts?.length) out.push(`<dl class="front">${facts.map(([name, value]) => `<dt title="${escape(name)}">${escape(name)}</dt><dd>${inline(value)}</dd>`).join('')}</dl>`);
+      else if (!facts) out.push(`<pre class="front"><code>${escape(lines.slice(1, end).join('\n'))}</code></pre>`);
+      i = end + 1;
+    }
+    if (top) lines = [...lines.slice(0, i), ...referencesOf(footnotesOf(lines.slice(i)))];
+    // Whether the last block was a list, whose lines indented after a blank one are its own, never code.
+    let listed = false;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (line.trim() === '') {
+        i++;
+        continue;
+      }
+      const afterList = listed;
+      listed = false;
+      if (/^\s*%%/.test(line) && !/^\s*%%.*?%%/.test(line)) {
+        // A comment of many lines, as Obsidian writes it, to the line closing it, isn't shown; what's after it on
+        // that line is.
+        for (i++; i < lines.length && !lines[i].includes('%%'); i++);
+        const after = i < lines.length ? lines[i].slice(lines[i].indexOf('%%') + 2) : '';
+        if (after.trim()) lines[i] = after;
+        else i++;
+      } else if (/^\s{0,3}<!--/.test(line)) {
+        // A comment in HTML, to the line closing it, isn't shown, nor is the rest of that line.
+        if (!line.slice(line.indexOf('<!--') + 4).includes('-->')) for (i++; i < lines.length && !lines[i].includes('-->'); i++);
+        i++;
+      } else if (INDENTED.test(line) && !afterList) {
+        // Code indented four spaces or a tab, to its last line that isn't blank.
+        const code = [];
+        while (i < lines.length && (INDENTED.test(lines[i]) || lines[i].trim() === '')) code.push(lines[i++].replace(INDENTED, ''));
+        while (code[code.length - 1].trim() === '') code.pop();
+        out.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`);
+      } else if (FENCE.test(line)) {
+        const fence = FENCE.exec(line)[1];
+        const code = [];
+        for (i++; i < lines.length && !lines[i].trim().startsWith(fence); i++) code.push(lines[i]);
+        i++;
+        out.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`);
+      } else if (RULE.test(line)) {
+        out.push('<hr>');
+        i++;
+      } else if (HEADING.test(line)) {
+        const [, marks, words] = HEADING.exec(line);
+        out.push(`<h${marks.length}>${inline(words)}</h${marks.length}>`);
+        i++;
+      } else if (TAGGED.test(line)) {
+        // A heading written in HTML (`<h1 align="center">Its title</h1>`), as Markdown's is.
+        const [, level, words] = TAGGED.exec(line);
+        out.push(`<h${level}>${inline(words)}</h${level}>`);
+        i++;
+      } else if (DETAILS.test(line)) {
+        // A part folded in HTML (`<details>`, its `<summary>`, what's in it, to its `</details>`): its summary opens it.
+        const open = /\sopen\b/i.test(DETAILS.exec(line)[1] ?? '');
+        const folded = [];
+        for (let depth = 0; i < lines.length; ) {
+          depth += (lines[i].match(/<details(\s[^>]*)?>/gi) ?? []).length - (lines[i].match(/<\/details\s*>/gi) ?? []).length;
+          folded.push(lines[i++]);
+          if (depth <= 0) break;
+        }
+        let summary = '';
+        const inside = folded.join('\n')
+          .replace(/^\s*<details(\s[^>]*)?>/i, '')
+          .replace(/<\/details\s*>\s*$/i, '')
+          .replace(/^\s*<summary(?:\s[^>]*)?>([\s\S]*?)<\/summary>/i, (_, words) => ((summary = words.replace(/\s+/g, ' ').trim()), ''));
+        out.push(`<details class="folded"${open ? ' open' : ''}><summary>${summary ? inline(summary) : 'Details'}</summary>${markdown(inside, false)}</details>`);
+      } else if (ITEM.test(line)) {
+        // Its items, each its first line's words, lines indented after it its words too; and, after a blank line or
+        // from a fence, the lines indented under it its blocks, as deep as its words start.
+        const items = [];
+        while (i < lines.length) {
+          const marked = ITEM.exec(lines[i]);
+          const last = items[items.length - 1];
+          if (marked) {
+            const indent = widthOf(marked[1]);
+            items.push({ indent, inside: indent + marked[0].length - marked[1].length, mark: marked[2], words: lines[i].slice(marked[0].length), body: [], open: false });
+            i++;
+          } else if (lines[i].trim() === '') {
+            // A blank line goes on the list when an item, or a line indented under the last, comes after it.
+            let j = i;
+            while (j < lines.length && lines[j].trim() === '') j++;
+            if (j === lines.length || !(ITEM.test(lines[j]) || widthOf(lines[j]) >= last.inside)) break;
+            if (last.body.length) last.body.push('');
+            last.open = !ITEM.test(lines[j]);
+            i = j;
+          } else if (FENCE.test(lines[i]) && widthOf(lines[i]) >= 2) {
+            const fence = FENCE.exec(lines[i])[1];
+            last.body.push(dedent(lines[i++], last.inside));
+            while (i < lines.length) {
+              const one = lines[i++];
+              last.body.push(dedent(one, last.inside));
+              if (one.trim().startsWith(fence)) break;
+            }
+            last.open = true;
+          } else if (widthOf(lines[i]) >= 2) {
+            if (last.open) last.body.push(dedent(lines[i], last.inside));
+            else {
+              // A line ending in a backslash, or two spaces, breaks there, as a paragraph's does; the rest go on it.
+              const broken = /(?<!\\)\\$| {2,}$/.test(last.words);
+              last.words = last.words.replace(/(?<!\\)\\$|\s+$/, '') + (broken ? '\n' : ' ') + lines[i].trimStart();
+            }
+            i++;
+          } else break;
+        }
+        listed = true;
+        // Items indented less than the first are as deep as it.
+        const depth = Math.min(...items.map((item) => item.indent));
+        for (let from = 0; from < items.length; ) {
+          const [html, next] = list(items, from, depth);
+          out.push(html);
+          from = next;
+        }
+      } else if (QUOTE.test(line)) {
+        const quoted = [];
+        while (i < lines.length && QUOTE.test(lines[i])) quoted.push(lines[i++].replace(/^\s*>\s?/, ''));
+        // A callout (`[!note] Its title` first), as Obsidian and GitHub write them: its icon and title, then what it
+        // says; folded (`[!faq]-`) or foldable (`[!faq]+`), a summary that opens it.
+        const callout = /^\[!([a-z][\w-]*)\]([+-]?)[ \t]*(.*)$/i.exec(quoted[0]);
+        if (callout) {
+          const [, name, fold, title] = callout;
+          const kind = name.toLowerCase();
+          const [icon, tone] = CALLOUTS[kind] ?? CALLOUTS.note;
+          const head = `<span aria-hidden="true">${icon}</span> ${title.trim() ? inline(title.trim()) : escape(kind[0].toUpperCase() + kind.slice(1))}`;
+          const body = markdown(quoted.slice(1).join('\n'), false);
+          out.push(fold
+            ? `<details class="callout ${tone}"${fold === '+' ? ' open' : ''}><summary class="title">${head}</summary>${body}</details>`
+            : `<div class="callout ${tone}"><p class="title">${head}</p>${body}</div>`);
+        } else out.push(`<blockquote>${markdown(quoted.join('\n'), false)}</blockquote>`);
+      } else if (ROW.test(line) && UNDER.test(lines[i + 1] ?? '')) {
+        const head = cellsOf(line);
+        const aligns = cellsOf(lines[i + 1]).map((cell) => (cell.endsWith(':') ? (cell.startsWith(':') ? 'center' : 'right') : ''));
+        const cell = (tag, words = '', n) =>
+          `<${tag}${aligns[n] ? ` style="text-align:${aligns[n]}"` : ''}><div class="cell${/\S{24}/.test(words) ? ' long' : shortCell(words) ? ' short' : ''}">${inline(words)}</div></${tag}>`;
+        let html = `<div class="table"><table><thead><tr>${head.map((words, n) => cell('th', words, n)).join('')}</tr></thead><tbody>`;
+        for (i += 2; i < lines.length && lines[i].trim() !== '' && lines[i].includes('|'); i++) {
+          const cells = cellsOf(lines[i]);
+          html += `<tr>${head.map((_, n) => cell('td', cells[n], n)).join('')}</tr>`;
+        }
+        out.push(`${html}</tbody></table></div>`);
+      } else {
+        const paragraph = [];
+        let level = 0;
+        // How many comment marks (`%%`) it has, outside code: odd while a comment is open in it, which goes on to the
+        // line closing it, blank lines and all, when one does.
+        let marks = 0;
+        while (i < lines.length) {
+          const open = marks % 2 === 1 && lines.slice(i).some((one) => one.includes('%%'));
+          if (!open) {
+            if (lines[i].trim() === '') break;
+            // A paragraph underlined with `===` or `---` is a heading.
+            if (paragraph.length && SETEXT.test(lines[i])) {
+              level = lines[i++].trim().startsWith('=') ? 1 : 2;
+              break;
+            }
+            if (paragraph.length && startsBlock(lines, i)) break;
+          }
+          marks += uncoded(lines[i]).split('%%').length - 1;
+          paragraph.push(lines[i++]);
+        }
+        // Its lines without its comments (`%%…%%`, on a line or across many), which show nothing.
+        // A backslash ending a line is its break, which every line has.
+        const words = uncomment(paragraph.join('\n')).split('\n').map((one, n, all) => inline(n < all.length - 1 ? one.trim().replace(/(?<!\\)\\$/, '') : one.trim())).filter(Boolean).join('<br>');
+        if (words || level) out.push(level ? `<h${level}>${words}</h${level}>` : `<p>${words}</p>`);
+      }
+    }
+    if (top && footnotes.size) out.push(footnotesDrawn());
+    return out.join('');
+  }
+
+  /** A line without its code (`…`), whose marks are only themselves. */
+  const uncoded = (line) => line.replace(/(`+)[^`].*?\1/g, '');
+  /** Text without its comments, as Obsidian writes them (`%%…%%`, one never closed to its end), or in HTML
+   *  (`<!-- … -->`), its code kept. */
+  const uncomment = (text) => text.replace(/(`+)[^`][\s\S]*?\1|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?-->/g, (found, ticks) => (ticks ? found : ''));
+
+  /** A table's cell kept on one line, a link's address not counted: a word or two (14 characters), or a value of
+   *  figures (a phone number, a date, an amount) of 24 with two words at most; a phrase wraps. */
+  const shortCell = (words = '') => {
+    const shown = words.replace(/\]\([^)]*\)/g, ']');
+    return shown.length <= 14 || (shown.length <= 24 && /\d/.test(shown) && (shown.match(/\p{L}{2,}/gu) ?? []).length <= 2);
+  };
+
+  /** Callouts' icons and tones, by kind; any other kind is a note's. */
+  const CALLOUTS = {
+    note: ['📝', 'blue'], info: ['ℹ️', 'blue'], todo: ['☑️', 'blue'], abstract: ['📋', 'blue'], summary: ['📋', 'blue'], tldr: ['📋', 'blue'],
+    tip: ['💡', 'green'], hint: ['💡', 'green'], success: ['✅', 'green'], check: ['✅', 'green'], done: ['✅', 'green'],
+    important: ['❗', 'purple'], question: ['❓', 'orange'], help: ['❓', 'orange'], faq: ['❓', 'orange'],
+    warning: ['⚠️', 'orange'], caution: ['⚠️', 'red'], attention: ['⚠️', 'orange'],
+    danger: ['⛔', 'red'], error: ['⛔', 'red'], failure: ['❌', 'red'], fail: ['❌', 'red'], missing: ['❌', 'red'], bug: ['🐞', 'red'],
+    example: ['📎', 'purple'], quote: ['💬', 'gray'], cite: ['💬', 'gray'],
+  };
+
+  /** Front matter's names and values: `name: value`, a list under a name (`- one`) or in brackets (`[a, b]`) its
+   *  items, quotes taken off; null when it says more than that (a value of many lines, names under a name). */
+  function frontOf(lines) {
+    const facts = [];
+    const bare = (value) => value.trim().replace(/^(["'])(.*)\1$/, '$2');
+    for (const line of lines) {
+      if (!line.trim() || /^\s*#/.test(line)) continue;
+      const named = /^([^\s:#][^:]*?):(?:\s+(.*))?$/.exec(line);
+      const item = /^\s*-\s+(.*)$/.exec(line);
+      if (named && !/^[|>]/.test(named[2] ?? '')) {
+        const value = (named[2] ?? '').trim();
+        const listed = /^\[(.*)\]$/.exec(value);
+        facts.push([named[1].trim(), listed ? listed[1].split(',').map(bare).filter(Boolean) : bare(value)]);
+      } else if (item && facts.length && (Array.isArray(facts.at(-1)[1]) || facts.at(-1)[1] === '')) {
+        const last = facts.at(-1);
+        last[1] = [...(Array.isArray(last[1]) ? last[1] : []), bare(item[1])];
+      } else return null;
+    }
+    return facts.map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : value]).filter(([, value]) => value !== '');
+  }
+
+  /** The page's footnotes, by their marks: what each says, and its number once it's first marked. */
+  const footnotes = new Map();
+  /** The page's lines without its footnotes (`[^1]: What it says.`, and lines indented under it), which are kept. A
+   *  footnote in code is code. */
+  function footnotesOf(lines) {
+    const kept = [];
+    let fenced = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (FENCE.test(lines[i])) fenced = !fenced;
+      const note = !fenced && /^\s{0,3}\[\^([^\]\s]+)\]:\s?(.*)$/.exec(lines[i]);
+      if (!note) {
+        kept.push(lines[i]);
+        continue;
+      }
+      const words = [note[2]];
+      while (i + 1 < lines.length && /^( {2,}|\t)\S/.test(lines[i + 1])) words.push(lines[++i].trim());
+      footnotes.set(escape(note[1]), { words: words.join(' '), n: 0 });
+    }
+    return kept;
+  }
+  /** The page's links defined by name (`[name]: https://… "Its title"`), each its address (escaped), by its name. */
+  const references = new Map();
+  /** A link's name as it's looked up: escaped already, in lower case, its spaces one. */
+  const labelOf = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+  /** The page's lines without its links defined by name, which are kept; one in code is code. A definition starts a
+   *  block (after a blank line, a heading, code, or another), and its address looks like one (`https:`, `/`, `#`, `./`,
+   *  `www.`, `readme.md`): `[Monday]: gym`, or one in a paragraph, is the user's words. */
+  function referencesOf(lines) {
+    let fenced = false;
+    let after = true;
+    return lines.filter((line) => {
+      if (FENCE.test(line)) fenced = !fenced;
+      const defined = !fenced && after && /^\s{0,3}\[([^\]\[^][^\]\[]*)\]:\s*(<)?([^\s<>]+)(>)?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/.exec(line);
+      const address = defined && ((defined[2] && defined[4]) || /^([a-z][a-z0-9+.-]*:\S|[/#]|\.{1,2}\/|www\.)|[^.\s]\.[a-z]/i.test(defined[3]));
+      if (address && !references.has(labelOf(escape(defined[1])))) references.set(labelOf(escape(defined[1])), escape(defined[3]));
+      after = !fenced && (line.trim() === '' || Boolean(address) || [HEADING, RULE, FENCE].some((kind) => kind.test(line)));
+      return !address;
+    });
+  }
+  /** A footnote's mark, by its id (escaped): its number, raised, going to it. */
+  function footnoteRef(id) {
+    const note = footnotes.get(id);
+    if (!note.n) note.n = Math.max(0, ...[...footnotes.values()].map((one) => one.n)) + 1;
+    // Each mark its own id: the first `ref-1`, the next `ref-1-2`.
+    note.marked = (note.marked ?? 0) + 1;
+    return `<button class="ref" type="button" data-note="${note.n}" id="ref-${note.n}${note.marked > 1 ? `-${note.marked}` : ''}" title="Footnote ${note.n}" aria-label="Footnote ${note.n}">${note.n}</button>`;
+  }
+  /** The footnotes, in the order they're marked, those never marked after them, each going back to its mark. */
+  function footnotesDrawn() {
+    const notes = [...footnotes.values()];
+    // What a note says is read first: a note it marks is numbered before those never marked are.
+    for (const note of notes) note.html = inline(note.words);
+    for (const note of notes) if (!note.n) note.n = Math.max(0, ...notes.map((one) => one.n)) + 1;
+    const items = notes.sort((a, b) => a.n - b.n).map((note) =>
+      `<li id="note-${note.n}">${note.html}${note.marked ? ` <button class="back" type="button" data-back="${note.n}" title="Back to the text" aria-label="Back to the text">↩</button>` : ''}</li>`);
+    return `<section class="notes" aria-label="Footnotes"><ol>${items.join('')}</ol></section>`;
+  }
+
+  /** The page's pictures on the web: each, unless it's a link's, opening full size in a new tab when clicked; one
+   *  that doesn't come, its words, as a link's. */
+  function pictures(page) {
+    for (const image of page.querySelectorAll('img')) {
+      const src = image.getAttribute('src');
+      const words = () => {
+        const picture = image.parentElement?.matches('a.picture') ? image.parentElement : null;
+        // In a link of its own, its words alone, the link going where it did.
+        const link = document.createElement(picture || !image.closest('a') ? 'a' : 'span');
+        if (link.tagName === 'A') Object.assign(link, { href: src, target: '_blank', rel: 'noopener noreferrer', title: src });
+        link.textContent = `🖼️ ${image.alt || 'Image'}`;
+        (picture ?? image).replaceWith(link);
+      };
+      image.addEventListener('error', words, { once: true });
+      image.addEventListener('load', reachable, { once: true });
+      if (image.closest('a')) continue;
+      const whole = document.createElement('a');
+      whole.className = 'picture';
+      whole.href = src;
+      whole.target = '_blank';
+      whole.rel = 'noopener noreferrer';
+      whole.title = image.alt ? `${image.alt} — open full size in a new tab` : 'Open full size in a new tab';
+      image.replaceWith(whole);
+      whole.append(image);
+    }
+  }
+
+  // A footnote's number goes to its note, and its ↩ back to the mark last followed to it (its first, till one is),
+  // each lit a moment and given the keyboard.
+  preview.addEventListener('click', (event) => {
+    const button = event.target.closest?.('button[data-note], button[data-back]');
+    if (!button) return;
+    const there = document.getElementById(button.dataset.note ? `note-${button.dataset.note}` : button.dataset.to || `ref-${button.dataset.back}`);
+    if (!there) return;
+    if (button.dataset.note) {
+      const back = there.querySelector('button.back');
+      if (back) back.dataset.to = button.id;
+    }
+    there.scrollIntoView({ block: 'center' });
+    const lit = there.closest('li') ?? there;
+    lit.classList.add('seen');
+    setTimeout(() => lit.classList.remove('seen'), 1500);
+    (there.matches('button') ? there : there.querySelector('button.back'))?.focus({ preventScroll: true });
+  });
+  // A mention opens what it mentions; one deleted, nothing.
+  preview.addEventListener('click', (event) => {
+    const mention = event.target.closest?.('a[data-object]');
+    if (!mention) return;
+    event.preventDefault();
+    if (mention.classList.contains('gone')) return;
+    mixer.open(mention.dataset.object);
+  });
+  /** Stops following the objects the page shown mentions. */
+  let unmention = () => {};
+  /** The ids of the mixes, as Mixer has them now: none, when they can't be read. */
+  const mixIds = () =>
+    fetch('/api/mixes')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((all) => new Set(all.map((one) => one.id)), () => new Set());
+  /**
+   * Follows the objects a page mentions, any object: one written as its address says its name, and one deleted reads
+   * so. A mix is never mentioned: what's written as one is its words (or, written as its address, that address), opening
+   * nothing.
+   */
+  function mentions(page) {
+    let anchors = [...page.querySelectorAll('a[data-object]')];
+    if (anchors.length === 0) return;
+    let stopped = false;
+    let stop = () => {};
+    unmention = () => {
+      stopped = true;
+      stop();
+    };
+    void mixIds().then((mixes) => {
+      if (stopped) return;
+      anchors = anchors.filter((one) => {
+        if (!mixes.has(one.dataset.object)) return true;
+        const plain = document.createElement('span');
+        if (one.classList.contains('bare')) plain.textContent = one.getAttribute('href');
+        else plain.append(...one.childNodes);
+        one.replaceWith(plain);
+        return false;
+      });
+      if (anchors.length > 0) stop = follow(anchors);
+    });
+  }
+  /** Follows what these mentions mention, as it changes; gives back what stops it. */
+  function follow(anchors) {
+    return mixer.find({ ids: [...new Set(anchors.map((one) => one.dataset.object))], values: [] }, (found) => {
+      const there = new Set(found.map((one) => one.id));
+      const names = new Map(found.map((one) => [one.id, one.name]));
+      for (const one of anchors) {
+        const gone = !there.has(one.dataset.object);
+        if (one.classList.contains('bare')) one.textContent = gone ? 'Deleted object' : names.get(one.dataset.object);
+        one.classList.toggle('gone', gone);
+        // Deleted, its address is said on hover, and Tab passes it: it opens nothing.
+        one.title = gone ? `Deleted: ${one.getAttribute('href')}` : 'Open in Mixer';
+        one.setAttribute('aria-disabled', String(gone));
+        one.tabIndex = gone ? -1 : 0;
+      }
+    });
+  }
+  // Text pasted with the keyboard elsewhere in the note (its page to write on not yet given it, or its text, read) is
+  // written on its page: where it was being written, or, read, at its end, as a letter typed there is.
+  addEventListener('paste', (event) => {
+    if (event.target === area || source === null) return;
+    if (document.activeElement?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+    const text = event.clipboardData?.getData('text/plain') ?? '';
+    if (!text.trim()) return;
+    event.preventDefault();
+    if (writing) area.focus();
+    else edit(Infinity);
+    if (document.activeElement === area && document.execCommand('insertText', false, text)) return;
+    area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
+    area.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', data: text }));
+  });
+  /** The name a text gives: its front matter's title, or its first line of words (not code, a rule, or a table's
+   *  line), without Markdown's marks, at most 60 characters, cut between words; with no words, ''. */
+  function titleOf(text) {
+    let lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const end = lines[0].trim() === '---' ? lines.indexOf('---', 1) : -1;
+    const titled = end > 0 && lines.slice(1, end).map((line) => /^title:\s*(.+)$/i.exec(line)?.[1]).find(Boolean);
+    if (end > 0) lines = titled ? [titled.replace(/^(["'])(.*)\1$/, '$2')] : lines.slice(end + 1);
+    // Code is passed over, unless there are no other words.
+    let fenced = false;
+    // Comments (`%%…%%`) aren't shown, so name nothing.
+    const prose = uncomment(lines.filter((line) => (FENCE.test(line) ? ((fenced = !fenced), false) : !fenced)).join('\n')).split('\n');
+    // A callout's mark alone (`> [!NOTE]`) has no words; one with its title, the title's.
+    const CALLOUT = /^\[![\w-]+\][+-]?\s*/;
+    const worded = (line) => line.trim() && !FENCE.test(line) && !RULE.test(line) && !UNDER.test(line) && line.replace(/^\s*>\s*/, '').replace(CALLOUT, '').trim();
+    const first = prose.find(worded) ?? lines.find(worded) ?? '';
+    let words = first.replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)?/, '').replace(CALLOUT, '').replace(/\[\^[^\]\s]+\]/g, '').replace(/[*_`~#]/g, '').replace(/\s+/g, ' ').trim();
+    if (words.length > 60) words = words.slice(0, 61).replace(/\s+\S*$/, '') || words.slice(0, 60);
+    return words.replace(/[.\s]+$/, '');
+  }
+
+  /**
+   * Puts a file in it (dropped, or chosen), in place of any it held (Replace…): sent, then named in its data, and its
+   * object, Untitled, named after it. One of a kind its type doesn't have it hold is refused, saying so, never sent.
+   */
+  async function addFile(chosen) {
+    const kind = heldAs(chosen.name, chosen.type);
+    if (!holds.includes(kind)) return problem(`It holds ${holdsSaid()} alone, and ${chosen.name} is ${KINDS[kind][1]}`, 'Couldn’t add it');
+    quiet();
+    adding = true;
+    buttons();
+    try {
+      const sent = await mixer.upload(chosen);
+      await mixer.set({ ...data, file: { $file: sent.$file } });
+      if (['Untitled', ''].includes(seen.object.name)) await renamed(sent.name.replace(/\.[^.]+$/, '') || sent.name);
+    } catch (error) {
+      problem(error, `Couldn’t add ${chosen.name}`);
+    } finally {
+      adding = false;
+      buttons();
+    }
+  }
+  downloadButton.addEventListener('click', download);
+  for (const one of [replaceButton, attachButton, document.getElementById('choose')]) one.addEventListener('click', () => picker.click());
+  picker.addEventListener('change', () => {
+    const chosen = picker.files?.[0];
+    picker.value = '';
+    if (chosen) void addFile(chosen);
+  });
+  // A file dropped on it, where it takes one, is put in it; anywhere else, it isn't opened by the browser in Mixer's place.
+  const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+  addEventListener('dragover', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    const takes = reader !== null && takesFile();
+    event.dataTransfer.dropEffect = takes ? 'copy' : 'none';
+    column.classList.toggle('dropping', takes);
+  });
+  addEventListener('dragleave', (event) => {
+    if (event.relatedTarget === null) column.classList.remove('dropping');
+  });
+  addEventListener('drop', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    column.classList.remove('dropping');
+    const dropped = event.dataTransfer.files?.[0];
+    if (dropped && reader !== null && takesFile()) void addFile(dropped);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  /* What links to its object: its label, then each object linking to it, as its card, the names it links by beside it.
+     As wide as a page, its label is where a property's name is, beside the rows; narrow (a side tile), above them. */
+  #links { display: grid; grid-template-columns: calc(7.5 * 13px) minmax(0, 1fr); align-items: start; gap: 0 2px; box-sizing: border-box; width: 100%; padding: 4px 8px 8px; font-size: 13px; line-height: 1.4; }
+  #links .label { padding: 9px 7px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: color-mix(in srgb, currentColor 68%, transparent); }
+  #links ul { grid-column: 2; min-width: 0; margin: 0; padding: 0; list-style: none; }
+  @media (max-width: 420px) {
+    #links { grid-template-columns: minmax(0, 1fr); }
+    #links .label { padding-top: 6px; }
+    #links ul { grid-column: 1; }
+  }
+  #links button { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 3px; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: 9px; cursor: pointer; }
+  #links button:hover { background: var(--mixer-fill); }
+  #links button:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
+  /* Its card, as wide as the names beside it leave it, as tall as a line of its name; what holds it opens it. */
+  #links .card { flex: 1 1 0; min-width: 0; height: 32px; overflow: hidden; border-radius: 7px; box-shadow: 0 0 0 1px var(--mixer-line); }
+  /* The names it links by, lighter, after its card: "About", "Mentioned in"; more than 42% of the row, cut. */
+  #links .by { flex: none; max-width: 42%; overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; opacity: .68; }
+  #links .all { padding: 4px 7px; opacity: .68; }
+  #links .all:hover, #links .all:focus-visible { opacity: 1; }
+  /* Nothing links to it: said quietly, where the rows would be. */
+  #none { margin: 0; padding: 9px 7px; opacity: .55; }
+  /* Said to a screen reader only. */
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<section id="links" aria-label="Linked">
+  <div class="label" id="linked-label" title="What links here, and by which names">Linked</div>
+  <ul id="linked" aria-labelledby="linked-label" hidden></ul>
+  <p id="none" hidden></p>
+</section>
+<script>
+  // What links to its object: every other object linking to it, through any of its blocks (a Properties' About, a
+  // File's mention), each shown as its card, with the names it links by (About, Mentioned in), every name alike, and
+  // opening at a click. Nothing linking, it says so.
+
+  /** The most shown before Show all. */
+  const SHOWN = 5;
+  const list = document.getElementById('linked');
+  const none = document.getElementById('none');
+  /** The object it's of. */
+  let owner = null;
+  /** The objects linking to it, by id: the names each links by. */
+  let linking = new Map();
+  /** Those objects as found, for their names. */
+  let found = [];
+  /** What it lists, in order, and whether it's all shown. */
+  let rows = [];
+  let all = false;
+  /** Whether what links to it is known yet. */
+  let known = false;
+  /** The ids found, and what stops finding them; and what stops following the links to its object. */
+  let finding = '';
+  let unfind = null;
+  let unlink = null;
+  /** Each row drawn, by the id of the object it shows, kept while it's shown, so its card isn't drawn again. */
+  const drawn = new Map();
+
+  mixer.onChange((seen) => {
+    if (seen.object.id === owner) return;
+    owner = seen.object.id;
+    unlink?.();
+    unfind?.();
+    unfind = null;
+    finding = '';
+    linking = new Map();
+    found = [];
+    known = false;
+    unlink = mixer.linksTo(owner, ({ to }) => {
+      const now = new Map();
+      for (const one of to) {
+        // Its object's own links, through any of its blocks, aren't what links to it.
+        if (one.from === owner) continue;
+        const names = now.get(one.from) ?? [];
+        if (!names.includes(one.name)) names.push(one.name);
+        now.set(one.from, names);
+      }
+      linking = now;
+      // Each linking object is found by its id, once, for its name, as it changes.
+      const ids = [...now.keys()].sort();
+      if (ids.join(' ') !== finding) {
+        finding = ids.join(' ');
+        unfind?.();
+        found = found.filter((one) => now.has(one.id));
+        unfind = ids.length === 0 ? null : mixer.find({ ids, values: [] }, (objects) => {
+          found = objects;
+          known = true;
+          arrange();
+        });
+      }
+      if (ids.length === 0) known = true;
+      arrange();
+    });
+  });
+
+  /** Lists each object linking here, by name, the names it links by beside it, and draws them. */
+  function arrange() {
+    rows = found
+      .filter((one) => linking.has(one.id))
+      .map((one) => ({ ...one, names: linking.get(one.id) }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    draw();
+  }
+
+  /** Draws each object linking here, the first few of many, then Show all; nothing linking, that it's so. */
+  function draw() {
+    const had = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    list.hidden = rows.length === 0;
+    none.hidden = !known || rows.length > 0;
+    none.textContent = 'Nothing links here yet.';
+    const shown = all ? rows : rows.slice(0, SHOWN);
+    for (const [id, row] of drawn) {
+      if (shown.some((one) => one.id === id)) continue;
+      row.remove();
+      drawn.delete(id);
+    }
+    const items = shown.map((one) => {
+      const row = drawn.get(one.id) ?? made(one.id);
+      drawn.set(one.id, row);
+      const button = row.firstElementChild;
+      const said = one.names.join(', ');
+      button.querySelector('.by').textContent = said;
+      button.querySelector('.unseen').textContent = one.name;
+      button.title = `Open ${one.name} — ${said}`;
+      return row;
+    });
+    if (rows.length > SHOWN) {
+      const row = document.createElement('li');
+      const more = document.createElement('button');
+      more.className = 'all';
+      more.dataset.id = 'all';
+      more.textContent = all ? 'Show fewer' : `Show all ${rows.length.toLocaleString()}`;
+      more.addEventListener('click', () => {
+        all = !all;
+        draw();
+      });
+      row.append(more);
+      items.push(row);
+    }
+    // In order, each row moved only when it's out of its place, so a card already drawn isn't drawn again.
+    let next = list.firstElementChild;
+    for (const item of items) {
+      if (item === next) next = next.nextElementSibling;
+      else put(item, next);
+    }
+    while (next) {
+      const after = next.nextElementSibling;
+      next.remove();
+      next = after;
+    }
+    // Drawn again, the one that had the keyboard keeps it.
+    if (had && !list.contains(document.activeElement)) list.querySelector(`[data-id="${CSS.escape(had)}"]`)?.focus();
+  }
+
+  /**
+   * Puts a row before another (none, last): moved whole where the browser can, the page of the card in it staying as
+   * it is; elsewhere, a page moved is loaded again, so its card is drawn anew.
+   */
+  function put(row, before) {
+    if (row.parentNode === list && typeof list.moveBefore === 'function') {
+      try {
+        return list.moveBefore(row, before);
+      } catch {
+        // Moved as any element is, below.
+      }
+    }
+    const moving = row.isConnected;
+    list.insertBefore(row, before);
+    const card = row.querySelector('.card');
+    if (!moving || !card) return;
+    card.replaceChildren();
+    mixer.card(row.firstElementChild.dataset.id, card);
+  }
+
+  /** A row of an object linking here: its card, opening it, and the names it links by. */
+  function made(id) {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.dataset.id = id;
+    const card = document.createElement('span');
+    card.className = 'card';
+    card.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'unseen';
+    const by = document.createElement('span');
+    by.className = 'by';
+    button.append(card, name, by);
+    button.addEventListener('click', () => mixer.open(id));
+    row.append(button);
+    mixer.card(id, card);
+    return row;
+  }
+</script>
+</body>
+</html>

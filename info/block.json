@@ -1,0 +1,9 @@
+{
+  "id": "eb1ccf86-8b84-427d-aad5-21bb65609a55",
+  "name": "Info",
+  "icon": "ℹ️",
+  "key": "info",
+  "api": 1,
+  "version": 1,
+  "actions": ["write"]
+}

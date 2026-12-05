@@ -1,0 +1,11 @@
+{
+  "id": "c430e365-25ba-423d-bd10-b0747e51757c",
+  "name": "Properties",
+  "icon": "🏷️",
+  "key": "properties",
+  "api": 1,
+  "version": 1,
+  "size": "fit",
+  "options": { "hide": { "many": true } },
+  "actions": ["set"]
+}
