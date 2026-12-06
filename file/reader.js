@@ -1,11 +1,10 @@
 /**
  * The File block's reader: how it draws a file it doesn't write in. Loaded by its view (`import('./reader.js')`).
  *
- * A file is drawn by its type, its media type or else its name's extension: plain text and JSON as they're written; a
- * CSV's rows as a table; a picture; a PDF in the browser's own reader; audio and video to play; anything else as its
- * name, its size, and a way to download it. Markdown is the view's own, written in; read here (too large to write in),
- * it's drawn as it's written. What it draws is made with the DOM, never as HTML; its handlers are added by script, as a
- * view runs no script put in its page; and it reaches nothing but the file's address.
+ * A file is drawn by its type, its media type or else its name's extension: plain text, Markdown, and JSON as they're
+ * written; a CSV's rows as a table; a picture; a PDF in the browser's own reader; audio and video to play; anything else
+ * as its name, its size, and a way to download it. What it draws is made with the DOM, never as HTML; its handlers are
+ * added by script, as a view runs no script put in its page; and it reaches nothing but the file's address.
  */
 
 /** The most of a text file that's read and drawn: past it, its first part is, saying so. */

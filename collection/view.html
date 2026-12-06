@@ -1,0 +1,354 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  main { box-sizing: border-box; width: 100%; padding: 6px 10px calc(12px + var(--mixer-bar)); font-size: 13px; line-height: 1.4; }
+  button { font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: 7px; cursor: pointer; }
+  button:hover { background: var(--mixer-fill); }
+  button:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
+  /* The line above what it shows: its type, which chooses another at a click, and how many are of it; or, choosing, what's chosen. */
+  .head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin-bottom: 6px; }
+  #type { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin-left: -7px; padding: 4px 7px; font-weight: 600; }
+  #type .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #type .more { flex: none; font-size: 11px; font-weight: 400; opacity: .55; }
+  #count { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; opacity: .6; }
+  /* Each object, newest first: its card, filling a tile of one size, which opens it. Narrow (a side tile), each is a row, a line tall. */
+  #objects { display: grid; grid-template-columns: repeat(auto-fill, 160px); grid-auto-rows: 120px; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  #objects button { position: relative; display: block; width: 100%; height: 100%; padding: 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--mixer-line); }
+  #objects button:hover { box-shadow: 0 0 0 1px var(--mixer-line), 0 2px 8px color-mix(in srgb, var(--mixer-ink) 18%, transparent); }
+  #objects button:focus-visible { outline-offset: 2px; }
+  #objects .card { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
+  @media (max-width: 350px) {
+    #objects { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 44px; gap: 6px; }
+    #objects button { border-radius: 8px; }
+  }
+  /* Choosing a type: each object type, by name, a row each, the one shown checked. */
+  #choose .label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .68; }
+  #cancel { flex: none; margin-left: auto; padding: 4px 8px; opacity: .68; }
+  #cancel:hover, #cancel:focus-visible { opacity: 1; }
+  #types { max-width: 360px; margin: 0; padding: 0; list-style: none; }
+  #types button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 7px; }
+  #types .icon { flex: none; width: 20px; text-align: center; }
+  #types .name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #types .now { flex: none; opacity: .55; }
+  /* What's said where there's nothing to show (none of its type, no types, its type deleted), quietly. */
+  .said { margin: 0; padding: 9px 0; opacity: .55; }
+  #state:empty { display: none; }
+  #state.failed { color: #d70015; opacity: 1; }
+  /* Said to a screen reader only. */
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <section id="shown" aria-label="Collection" hidden>
+    <div class="head">
+      <button id="type"><span id="type-icon" aria-hidden="true"></span><span class="name" id="type-name"></span><span class="more" aria-hidden="true">▾</span></button>
+      <span id="count" aria-hidden="true"></span>
+    </div>
+    <ul id="objects" hidden></ul>
+    <p id="none" class="said" hidden></p>
+  </section>
+  <section id="choose" aria-label="Choose an object type" hidden>
+    <p id="gone" class="said" hidden>The object type it showed was deleted.</p>
+    <div class="head">
+      <span class="label" id="choose-label">Show the objects of</span>
+      <button id="cancel" hidden>Cancel</button>
+    </div>
+    <ul id="types" aria-labelledby="choose-label"></ul>
+    <p id="no-types" class="said" hidden>There are no object types yet.</p>
+  </section>
+  <p id="state" class="said" role="status" aria-live="polite"></p>
+</main>
+<script>
+  // A Collection: the objects of one object type, its data saying which (`{ type }`, the type's id), newest first, each
+  // as its card in a tile of one size, opening at a click. With no type, or as another is chosen, it lists the object
+  // types, as the engine reads them (`/api/types`), and the one chosen is its data. None of its type, it says so; its
+  // type deleted, it says so, over the types to choose from.
+
+  const shown = document.getElementById('shown');
+  const typeButton = document.getElementById('type');
+  const list = document.getElementById('objects');
+  const none = document.getElementById('none');
+  const count = document.getElementById('count');
+  const chooser = document.getElementById('choose');
+  const gone = document.getElementById('gone');
+  const cancel = document.getElementById('cancel');
+  const typesList = document.getElementById('types');
+  const noTypes = document.getElementById('no-types');
+  const state = document.getElementById('state');
+  /** The object type its data says, by its id: none, null. */
+  let chosen = null;
+  /** A type just chosen, shown till its data says it. */
+  let asked = null;
+  /** Whether another type is being chosen, the one shown staying till one is. */
+  let choosing = false;
+  /** The object types, by id, as last read: each's id, name, and icon; null, not read yet. */
+  let types = null;
+  /** Whether they're being read, and whether to read them again once they are. */
+  let reading = false;
+  let readAgain = false;
+  /** The objects of the type shown, newest first: null, not found yet. */
+  let found = null;
+  /** The type they're found of, and what stops finding them. */
+  let finding = null;
+  let unfind = null;
+  /** Each tile drawn, by the id of the object it shows, kept while it's shown, so its card isn't drawn again. */
+  const drawn = new Map();
+  /** What has the keyboard once it's drawn: the type above the tiles (`type`), a type's row (its id), or the first row (`first`). */
+  let toFocus = null;
+
+  mixer.onChange((seen) => {
+    const type = typeof seen.data?.type === 'string' && seen.data.type !== '' ? seen.data.type : null;
+    if (type === asked) asked = null;
+    chosen = type;
+    find(asked ?? chosen);
+    // Given its block again as an object type changes (one made, renamed, or deleted), it reads them again, when it shows them.
+    if (wantsTypes()) void readTypes();
+    draw();
+  });
+
+  /** Finds the objects of a type, as they change, newest first; none, it finds nothing. */
+  function find(type) {
+    if (type === finding) return;
+    finding = type;
+    unfind?.();
+    unfind = null;
+    found = null;
+    if (type === null) return;
+    unfind = mixer.find({ type, values: [] }, (objects) => {
+      found = objects.slice().reverse();
+      // None found, its type may be gone: deleting a type is refused while anything is of it, so it's read again.
+      if (found.length === 0) void readTypes();
+      draw();
+    });
+  }
+
+  /** Whether what it shows needs the object types: choosing one, or its type's name and icon with none of it found. */
+  const wantsTypes = () => choosing || (asked ?? chosen) === null || found === null || found.length === 0;
+
+  /** Reads the object types, one read at a time, the last asked for read once the one under way is done. */
+  async function readTypes() {
+    if (reading) return void (readAgain = true);
+    reading = true;
+    try {
+      const response = await fetch('/api/types');
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(body?.objectTypes)) throw new Error(body?.error ?? response.statusText);
+      types = new Map(body.objectTypes.map((one) => [one.id, { id: one.id, name: one.name, icon: one.icon }]));
+      if (state.dataset.of === 'types') say('');
+    } catch (error) {
+      say(`The object types couldn't be read: ${error instanceof Error ? error.message : error}`, 'types');
+    } finally {
+      reading = false;
+    }
+    if (readAgain) {
+      readAgain = false;
+      return readTypes();
+    }
+    draw();
+  }
+
+  /** Says what failed, in red, under what it shows (what it's of, so it's taken back once that's done); '' says nothing. */
+  function say(text, of = '') {
+    state.textContent = text;
+    state.className = text ? 'said failed' : 'said';
+    state.dataset.of = of;
+  }
+
+  /**
+   * Draws what it shows now: the types to choose from, with none chosen, or another being chosen, or its type deleted;
+   * else its type's objects, once found, or that there are none.
+   */
+  function draw() {
+    const showing = asked ?? chosen;
+    let what = 'nothing';
+    let type = null;
+    if (showing === null || choosing) what = 'choose';
+    else if (found === null) what = 'nothing';
+    else if (found.length > 0) {
+      what = 'objects';
+      type = { name: found[0].typeName, icon: found[0].icon };
+    } else if (types?.has(showing)) {
+      what = 'objects';
+      type = types.get(showing);
+    } else if (types !== null && !reading) what = 'gone';
+    if ((what === 'choose' || what === 'gone') && types === null) what = 'nothing';
+    shown.hidden = what !== 'objects';
+    chooser.hidden = what !== 'choose' && what !== 'gone';
+    gone.hidden = what !== 'gone';
+    if (what === 'objects') drawObjects(type);
+    if (!chooser.hidden) drawTypes(what === 'gone' ? null : showing);
+    // What was to have the keyboard has it once it's drawn; what's drawn being something else, nothing's given it.
+    const target =
+      toFocus === 'type' ? (shown.hidden ? null : typeButton)
+      : toFocus === null || chooser.hidden ? null
+      : (typesList.querySelector(`[data-id="${CSS.escape(toFocus)}"]`) ?? typesList.querySelector('button'));
+    if (target) target.focus();
+    if (target || what !== 'nothing') toFocus = null;
+  }
+
+  /** Draws the object types to choose from, by name, the one shown checked, Cancel going back to it. */
+  function drawTypes(current) {
+    const had = typesList.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    const all = [...types.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    noTypes.hidden = all.length > 0;
+    cancel.hidden = current === null;
+    typesList.replaceChildren(
+      ...all.map((one) => {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        button.dataset.id = one.id;
+        const icon = document.createElement('span');
+        icon.className = 'icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = one.icon;
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = one.name;
+        button.append(icon, name);
+        if (one.id === current) {
+          button.setAttribute('aria-current', 'true');
+          const now = document.createElement('span');
+          now.className = 'now';
+          now.setAttribute('aria-hidden', 'true');
+          now.textContent = '✓';
+          button.append(now);
+        }
+        button.addEventListener('click', () => void choose(one.id));
+        row.append(button);
+        return row;
+      }),
+    );
+    // Drawn again, the one that had the keyboard keeps it.
+    if (had) typesList.querySelector(`[data-id="${CSS.escape(had)}"]`)?.focus();
+  }
+
+  /** Shows a type's objects: kept as its data, the one shown meanwhile; refused (changed since), it says why. */
+  async function choose(id) {
+    choosing = false;
+    toFocus = 'type';
+    say('');
+    if (id === (asked ?? chosen)) return draw();
+    asked = id;
+    find(id);
+    draw();
+    try {
+      await mixer.set({ type: id });
+    } catch (error) {
+      if (asked !== id) return;
+      asked = null;
+      choosing = true;
+      toFocus = id;
+      find(chosen);
+      say(`Not chosen: ${error instanceof Error ? error.message : error}`);
+      draw();
+    }
+  }
+
+  typeButton.addEventListener('click', () => {
+    choosing = true;
+    toFocus = asked ?? chosen ?? 'first';
+    say('');
+    void readTypes();
+    draw();
+  });
+  cancel.addEventListener('click', back);
+  // Escape, choosing another type, goes back to the one shown, never closing its window.
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !choosing || (asked ?? chosen) === null) return;
+    event.preventDefault();
+    back();
+  });
+
+  /** Goes back from choosing to the type shown. */
+  function back() {
+    choosing = false;
+    toFocus = 'type';
+    say('');
+    draw();
+  }
+
+  /** Draws the line naming its type and how many are of it, then each of them, as its card, newest first; none, that it's so. */
+  function drawObjects(type) {
+    // Counted by the type's name, as it's written, never made plural: a name's plural can't be told (Notes, Person).
+    const said = `${type.name}: ${found.length.toLocaleString()}`;
+    document.getElementById('type-icon').textContent = type.icon;
+    document.getElementById('type-name').textContent = type.name;
+    typeButton.title = `${said} · Show another object type`;
+    typeButton.setAttribute('aria-label', `${said}. Show another object type`);
+    count.textContent = found.length > 0 ? found.length.toLocaleString() : '';
+    list.hidden = found.length === 0;
+    list.setAttribute('aria-label', said);
+    none.hidden = found.length > 0;
+    none.textContent = 'None yet.';
+    const had = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    const ids = new Set(found.map((object) => object.id));
+    for (const [id, row] of drawn) {
+      if (ids.has(id)) continue;
+      row.remove();
+      drawn.delete(id);
+    }
+    const items = found.map((object) => {
+      const row = drawn.get(object.id) ?? made(object.id);
+      drawn.set(object.id, row);
+      const button = row.firstElementChild;
+      button.querySelector('.unseen').textContent = object.name;
+      button.title = `Open ${object.name}`;
+      return row;
+    });
+    // In order, each tile moved only when it's out of its place, so a card already drawn isn't drawn again.
+    let next = list.firstElementChild;
+    for (const item of items) {
+      if (item === next) next = next.nextElementSibling;
+      else put(item, next);
+    }
+    while (next) {
+      const after = next.nextElementSibling;
+      next.remove();
+      next = after;
+    }
+    // Drawn again, the one that had the keyboard keeps it.
+    if (had && !list.contains(document.activeElement)) list.querySelector(`[data-id="${CSS.escape(had)}"]`)?.focus();
+  }
+
+  /**
+   * Puts a tile before another (none, last): moved whole where the browser can, the page of the card in it staying as
+   * it is; elsewhere, a page moved is loaded again, so its card is drawn anew.
+   */
+  function put(row, before) {
+    if (row.parentNode === list && typeof list.moveBefore === 'function') {
+      try {
+        return list.moveBefore(row, before);
+      } catch {
+        // Moved as any element is, below.
+      }
+    }
+    const moving = row.isConnected;
+    list.insertBefore(row, before);
+    const card = row.querySelector('.card');
+    if (!moving || !card) return;
+    card.replaceChildren();
+    mixer.card(row.firstElementChild.dataset.id, card);
+  }
+
+  /** A tile of an object: its card, filling it, and opening it. */
+  function made(id) {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.dataset.id = id;
+    const card = document.createElement('span');
+    card.className = 'card';
+    card.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'unseen';
+    button.append(card, name);
+    button.addEventListener('click', () => mixer.open(id));
+    row.append(button);
+    mixer.card(id, card);
+    return row;
+  }
+</script>
+</body>
+</html>

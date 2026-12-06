@@ -3,11 +3,10 @@
   "name": "File",
   "icon": "📄",
   "key": "file",
-  "api": 1,
-  "version": 1,
+  "api": 2,
+  "version": 2,
   "names": true,
   "options": {
     "holds": { "of": { "text": "Text", "pdf": "PDFs", "image": "Pictures", "audio": "Audio", "video": "Video", "other": "Other files" }, "many": true }
-  },
-  "actions": ["fileChanged"]
+  }
 }

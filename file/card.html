@@ -22,10 +22,10 @@
 <p id="text" hidden></p>
 <img id="picture" alt="" hidden>
 <script>
-  // A File's card, drawn small where its object is its center (a note in the Library, pinned to a desktop): its
-  // object's name, and, as its file is, the first lines of its text, read as words (its Markdown's marks, its front
+  // A File's card, drawn small where its object is its center (a memory in the Library, pinned to a desktop): its
+  // object's name, and, as its first file is, the first lines of its text, read as words (its Markdown's marks, its front
   // matter, and a first line saying its name left out), as many whole lines as fit; a picture, filling the rest; or any
-  // other file's name and size. It takes no clicks: what holds it opens it.
+  // other file's name and size, and how many more it holds. It takes no clicks: what holds it opens it.
   const name = document.getElementById('name');
   const text = document.getElementById('text');
   const picture = document.getElementById('picture');
@@ -33,11 +33,14 @@
   mixer.onChange((seen) => {
     const called = seen.object.name || 'Untitled';
     if (name.textContent !== called) name.textContent = called;
-    const file = seen.files?.[seen.data?.file?.$file ?? ''];
+    // Its files, in order: `files`, or, written before it held many, its one `file`.
+    const names = (Array.isArray(seen.data?.files) ? seen.data.files : seen.data?.file ? [seen.data.file] : []).map((one) => one?.$file);
+    const file = seen.files?.[names[0] ?? ''];
     const pictured = Boolean(file) && /^image\//.test(file.type) && !/heic|heif/.test(file.type);
     if (pictured && picture.getAttribute('src') !== file.url) picture.src = file.url;
     picture.hidden = !pictured;
-    const words = typeof file?.text === 'string' ? excerpt(file.text, called) : file && !pictured ? `${file.name} · ${sizeOf(file.size)}` : '';
+    const more = names.length > 1 ? ` · ${names.length - 1} more` : '';
+    const words = typeof file?.text === 'string' ? excerpt(file.text, called) : file && !pictured ? `${file.name} · ${sizeOf(file.size)}${more}` : '';
     if (text.textContent !== words) text.textContent = words;
     text.hidden = words === '';
     fit();

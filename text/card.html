@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  /* Its object small: its name, then the first lines of its text, as many as its card has room for. */
+  body { display: flex; flex-direction: column; gap: 3px; box-sizing: border-box; padding: 10px 12px; overflow: hidden; font-size: 12px; line-height: 16px; cursor: default; -webkit-user-select: none; user-select: none; }
+  #name { flex: none; display: -webkit-box; margin: 0; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  #text { flex: 1 1 0; display: -webkit-box; min-height: 0; margin: 0; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; -webkit-box-orient: vertical; opacity: .68; }
+  /* As tall as a line (a row's card): its name alone, on one line, in the middle. */
+  @media (max-height: 64px) {
+    body { justify-content: center; padding: 0 10px; }
+    #name { display: block; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+    #text { display: none !important; }
+  }
+</style>
+</head>
+<body>
+<p id="name"></p>
+<p id="text" hidden></p>
+<script>
+  // A Text block's card, drawn small where its object is its center (a note in the Library, pinned to a desktop):
+  // its object's name, and the first lines of its text, read as words (its Markdown's marks, its front matter, and a
+  // first line saying its name left out), as many whole lines as fit. It takes no clicks: what holds it opens it.
+  const name = document.getElementById('name');
+  const text = document.getElementById('text');
+
+  mixer.onChange((seen) => {
+    const called = seen.object.name || 'Untitled';
+    if (name.textContent !== called) name.textContent = called;
+    const file = seen.files?.[seen.data?.file?.$file ?? ''];
+    const words = typeof file?.text === 'string' ? excerpt(file.text, called) : '';
+    if (text.textContent !== words) text.textContent = words;
+    text.hidden = words === '';
+    fit();
+  });
+
+  /**
+   * The first of a text, as words: its front matter, code fences, comments, and pictures left out, its headings', lists',
+   * and quotes' marks, emphasis, and links' addresses taken off, blank lines run together, and its first line left out
+   * when it says the name.
+   */
+  function excerpt(source, called) {
+    let lines = source.replace(/\r\n?/g, '\n').split('\n');
+    if (lines[0]?.trim() === '---') {
+      const end = lines.findIndex((line, at) => at > 0 && line.trim() === '---');
+      if (end > 0) lines = lines.slice(end + 1);
+    }
+    const said = lines
+      .slice(0, 80)
+      .filter((line) => !/^\s{0,3}(`{3,}|~{3,})/.test(line))
+      .map((line) =>
+        line
+          .replace(/%%.*?%%/g, '')
+          .replace(/<!--.*?-->/g, '')
+          .replace(/^\s*(#{1,6}\s+|(>\s*)+)/, '')
+          .replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, '')
+          .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+          .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+          .replace(/<(mixer|https?):[^>\s]*>/g, '')
+          .replace(/[*_~`]+/g, '')
+          .trim(),
+      )
+      .join('\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim()
+      .split('\n');
+    const folded = (one) => one.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (said[0] !== undefined && folded(said[0]) === folded(called)) said.shift();
+    return said.join('\n').trim().slice(0, 600);
+  }
+
+  /** Shows as many whole lines of its text as its card has room for: none, it's left out. */
+  function fit() {
+    if (text.hidden || getComputedStyle(text).display === 'none') return;
+    text.style.webkitLineClamp = 'none';
+    const lines = Math.floor(text.clientHeight / 16);
+    text.style.webkitLineClamp = String(Math.max(1, lines));
+    text.style.visibility = lines > 0 ? '' : 'hidden';
+  }
+  new ResizeObserver(fit).observe(document.body);
+</script>
+</body>
+</html>
