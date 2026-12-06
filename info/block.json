@@ -4,6 +4,6 @@
   "icon": "ℹ️",
   "key": "info",
   "api": 1,
-  "version": 1,
+  "version": 2,
   "actions": ["write"]
 }

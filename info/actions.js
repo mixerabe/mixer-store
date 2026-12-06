@@ -10,8 +10,8 @@ const plain = (value) => typeof value === 'object' && value !== null && !Array.i
 const words = (value) => (typeof value === 'string' ? value.trim() : '');
 const slug = (name) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'untitled';
 const folder = () => process.env.MIXER_AGENTS ?? join(process.env.MIXER_DATA ?? 'data', 'agents');
-/** An object as it's named to an agent: of its type ("a Note", "an Idea"), or a custom one. */
-const kind = (object) => (object.type === null ? 'a custom object' : `${/^[aeiou]/i.test(object.typeName) ? 'an' : 'a'} ${object.typeName}`);
+/** An object as it's named to an agent: of its type ("a Note", "an Idea"). */
+const kind = (object) => `${/^[aeiou]/i.test(object.typeName) ? 'an' : 'a'} ${object.typeName}`;
 
 /**
  * Sets what it says of its object: its `about` or its `instructions` (`field`), to `text`, none taking it off. Then puts
