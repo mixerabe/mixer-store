@@ -34,11 +34,18 @@ export function namesOf(data) {
 
 /**
  * Whether it may hold what it's to: the files its data names, each of a kind its object's type has it hold (`holds`),
- * or none. One it may not, it refuses, saying why, and the engine writes nothing of it.
+ * or none; and its value, when it says one, saying how many (`{ "count": 2 }`), so finding by it never misses one. One
+ * it may not, it refuses, saying why, and the engine writes nothing of it.
  */
 export function check(data, { files, options }) {
   const holds = Array.isArray(options.holds) ? options.holds : Object.keys(SAID);
-  for (const name of namesOf(data)) {
+  const names = namesOf(data);
+  if (data.value !== undefined) {
+    const said = data.value;
+    if (typeof said !== 'object' || said === null || Array.isArray(said) || Object.keys(said).some((key) => key !== 'count')) throw new Error('Its value is { "count": <how many files it holds> }');
+    if (said.count !== names.length) throw new Error(`Its value says it holds ${said.count}, and it holds ${names.length}: it's { "count": ${names.length} }`);
+  }
+  for (const name of names) {
     const file = files[name];
     if (!file) continue;
     const kind = heldAs(file.type);

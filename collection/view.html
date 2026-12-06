@@ -3,135 +3,235 @@
 <head>
 <style>
   [hidden] { display: none !important; }
-  main { box-sizing: border-box; width: 100%; padding: 6px 10px calc(12px + var(--mixer-bar)); font-size: 13px; line-height: 1.4; }
-  button { font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: 7px; cursor: pointer; }
+  main { box-sizing: border-box; width: 100%; min-height: 100vh; padding: 6px 10px calc(12px + var(--mixer-bar)); font-size: 13px; line-height: 1.4; }
+  button, input, select { font: inherit; color: inherit; }
+  button { text-align: left; background: none; border: 0; border-radius: 7px; cursor: pointer; }
   button:hover { background: var(--mixer-fill); }
-  button:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
-  /* The line above what it shows: its type, which chooses another at a click, and how many are of it; or, choosing, what's chosen. */
-  .head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin-bottom: 6px; }
-  #type { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin-left: -7px; padding: 4px 7px; font-weight: 600; }
-  #type .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #type .more { flex: none; font-size: 11px; font-weight: 400; opacity: .55; }
-  #count { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; opacity: .6; }
-  /* Each object, newest first: its card, filling a tile of one size, which opens it. Narrow (a side tile), each is a row, a line tall. */
-  #objects { display: grid; grid-template-columns: repeat(auto-fill, 160px); grid-auto-rows: 120px; gap: 10px; margin: 0; padding: 0; list-style: none; }
-  #objects button { position: relative; display: block; width: 100%; height: 100%; padding: 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--mixer-line); }
-  #objects button:hover { box-shadow: 0 0 0 1px var(--mixer-line), 0 2px 8px color-mix(in srgb, var(--mixer-ink) 18%, transparent); }
-  #objects button:focus-visible { outline-offset: 2px; }
-  #objects .card { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
-  @media (max-width: 350px) {
-    #objects { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 44px; gap: 6px; }
-    #objects button { border-radius: 8px; }
-  }
-  /* Choosing a type: each object type, by name, a row each, the one shown checked. */
-  #choose .label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .68; }
-  #cancel { flex: none; margin-left: auto; padding: 4px 8px; opacity: .68; }
-  #cancel:hover, #cancel:focus-visible { opacity: 1; }
-  #types { max-width: 360px; margin: 0; padding: 0; list-style: none; }
-  #types button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 7px; }
-  #types .icon { flex: none; width: 20px; text-align: center; }
-  #types .name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #types .now { flex: none; opacity: .55; }
-  /* What's said where there's nothing to show (none of its type, no types, its type deleted), quietly. */
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
+  /* The line above what it shows: its search, the types it narrows to, its filters, how many, where it looks, its layout, and View. */
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; margin-bottom: 8px; }
+  .grow { flex: 1 1 auto; }
+  #search { flex: 0 1 200px; min-width: 110px; padding: 4px 8px; border: 1px solid var(--mixer-line); border-radius: 7px; background: transparent; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 3px 8px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--mixer-line); white-space: nowrap; }
+  .chip .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .chip .x { opacity: .55; }
+  .quiet { opacity: .68; }
+  .quiet:hover, .quiet:focus-visible { opacity: 1; }
+  #count { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .6; }
+  .toggle { display: inline-flex; padding: 2px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--mixer-line); }
+  .toggle button { padding: 2px 8px; border-radius: 6px; opacity: .68; }
+  .toggle button.chosen { background: var(--mixer-fill); opacity: 1; }
+  /* A menu under the line: the types to narrow to, a filter to add, or what's shown (its columns, its order, its grouping). */
+  .menu { max-width: 460px; margin: 0 0 10px; padding: 8px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--mixer-line); }
+  .menu h3 { margin: 6px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; opacity: .55; }
+  .menu h3:first-child { margin-top: 0; }
+  .menu label { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; cursor: pointer; }
+  .menu label:hover { background: var(--mixer-fill); }
+  .menu .checks { max-height: 220px; overflow: auto; }
+  .menu .line { display: flex; gap: 6px; align-items: center; }
+  .menu input[type="text"], .menu select { flex: 1 1 auto; min-width: 0; padding: 4px 8px; border: 1px solid var(--mixer-line); border-radius: 7px; background: transparent; }
+  .menu .hint { margin: 6px 0 0; font-size: 12px; opacity: .6; }
+  .menu .done { margin-top: 8px; }
+  /* A group's heading: its value, and how many are in it. */
+  .heading { margin: 12px 0 6px; font-size: 12px; font-weight: 600; opacity: .7; }
+  .heading:first-child { margin-top: 0; }
+  .heading .n { margin-left: 6px; font-weight: 400; opacity: .7; font-variant-numeric: tabular-nums; }
+  /* Rows: a line each, its name then a cell for each column, the columns the Collection's, so every row's line up. */
+  .rows { display: grid; grid-template-columns: var(--columns); }
+  .rows > .head, .rows > .row { display: contents; }
+  .rows .th { position: sticky; top: 0; padding: 4px 6px; font-size: 12px; font-weight: 600; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--mixer-background, transparent); border-radius: 6px; }
+  .rows .th.sorts { cursor: pointer; }
+  .rows .th.sorts:hover { background: var(--mixer-fill); }
+  .rows .cell { padding: 5px 6px; border-top: 1px solid var(--mixer-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .rows .row:hover .cell, .rows .row.focus .cell { background: var(--mixer-fill); }
+  .rows .name { display: flex; gap: 7px; min-width: 0; }
+  .rows .name .icon { flex: none; width: 18px; text-align: center; }
+  .rows .name .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .rows .open { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Tiles: each object as its card, a tile of one size. */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, 160px); grid-auto-rows: 120px; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .tile { position: relative; display: block; width: 100%; height: 100%; padding: 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--mixer-line); }
+  .tile:hover { box-shadow: 0 0 0 1px var(--mixer-line), 0 2px 8px color-mix(in srgb, var(--mixer-ink) 18%, transparent); }
+  .tile .card { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; pointer-events: none; }
+  /* A board: a lane for each value of what it's grouped by, each object a card in its lane, dragged to another to change it. */
+  .board { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; }
+  .lane { flex: 0 0 220px; min-height: 80px; padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--mixer-fill) 60%, transparent); }
+  .lane.over { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mixer-ink) 35%, transparent); }
+  .lane .heading { margin-top: 0; }
+  .lane ul { display: grid; grid-auto-rows: 84px; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .lane .tile[draggable="true"] { cursor: grab; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* What's said where there's nothing to show, quietly; what failed, in red. */
   .said { margin: 0; padding: 9px 0; opacity: .55; }
   #state:empty { display: none; }
   #state.failed { color: #d70015; opacity: 1; }
-  /* Said to a screen reader only. */
-  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (max-width: 350px) {
+    #search { flex: 1 1 auto; }
+    .bar > :not(#search):not(#count) { display: none; }
+    .tiles { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 44px; gap: 6px; }
+    .tile { border-radius: 8px; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <section id="shown" aria-label="Collection" hidden>
-    <div class="head">
-      <button id="type"><span id="type-icon" aria-hidden="true"></span><span class="name" id="type-name"></span><span class="more" aria-hidden="true">▾</span></button>
-      <span id="count" aria-hidden="true"></span>
-    </div>
-    <ul id="objects" hidden></ul>
-    <p id="none" class="said" hidden></p>
-  </section>
-  <section id="choose" aria-label="Choose an object type" hidden>
-    <p id="gone" class="said" hidden>The object type it showed was deleted.</p>
-    <div class="head">
-      <span class="label" id="choose-label">Show the objects of</span>
-      <button id="cancel" hidden>Cancel</button>
-    </div>
-    <ul id="types" aria-labelledby="choose-label"></ul>
-    <p id="no-types" class="said" hidden>There are no object types yet.</p>
-  </section>
+  <div class="bar" id="bar">
+    <input id="search" type="search" placeholder="Filter by name" spellcheck="false" aria-label="Filter by name">
+    <button id="types-button" class="chip" aria-haspopup="true"><span class="text" id="types-said">All types</span><span aria-hidden="true">▾</span></button>
+    <span id="filters" style="display: contents"></span>
+    <button id="add-filter" class="chip quiet" aria-haspopup="true">+ Filter</button>
+    <span class="grow"></span>
+    <span id="count" aria-live="polite"></span>
+    <span id="scope" class="toggle" role="group" aria-label="Where it looks"><button data-value="mix">Its mix</button><button data-value="everywhere">Everywhere</button></span>
+    <span id="layout" class="toggle" role="group" aria-label="Layout"><button data-value="rows">Rows</button><button data-value="tiles">Tiles</button><button data-value="board">Board</button></span>
+    <button id="view-button" class="chip quiet" aria-haspopup="true">View ▾</button>
+    <button id="reset" class="chip quiet" title="Show it as its type has it again">Reset</button>
+  </div>
+  <div id="menu" class="menu" hidden></div>
+  <div id="content"></div>
   <p id="state" class="said" role="status" aria-live="polite"></p>
 </main>
 <script>
-  // A Collection: the objects of one object type, its data saying which (`{ type }`, the type's id), newest first, each
-  // as its card in a tile of one size, opening at a click. With no type, or as another is chosen, it lists the object
-  // types, as the engine reads them (`/api/types`), and the one chosen is its data. None of its type, it says so; its
-  // type deleted, it says so, over the types to choose from.
+  // A Collection: a view of objects. What it shows is a query (its types, its filters, where it looks); how it shows them
+  // is its layout (rows, tiles, a board), its columns, its order, and its grouping. Its object's type gives it each of
+  // them as options: the types, filters, and where it looks bound what it ever shows; the rest are where it starts.
+  // Within those, the viewer narrows and changes it, kept in its data, unless its type fixes that (its option `fixed`,
+  // which hides that control). What's typed in its search is the viewer's alone, never kept.
 
-  const shown = document.getElementById('shown');
-  const typeButton = document.getElementById('type');
-  const list = document.getElementById('objects');
-  const none = document.getElementById('none');
-  const count = document.getElementById('count');
-  const chooser = document.getElementById('choose');
-  const gone = document.getElementById('gone');
-  const cancel = document.getElementById('cancel');
-  const typesList = document.getElementById('types');
-  const noTypes = document.getElementById('no-types');
-  const state = document.getElementById('state');
-  /** The object type its data says, by its id: none, null. */
-  let chosen = null;
-  /** A type just chosen, shown till its data says it. */
-  let asked = null;
-  /** Whether another type is being chosen, the one shown staying till one is. */
-  let choosing = false;
-  /** The object types, by id, as last read: each's id, name, and icon; null, not read yet. */
+  const UNIVERSAL = ['name', 'type', 'mix', 'changed', 'created'];
+  const LAYOUTS = ['rows', 'tiles', 'board'];
+  const $ = (id) => document.getElementById(id);
+  const search = $('search');
+  const typesButton = $('types-button');
+  const filtersBox = $('filters');
+  const addFilter = $('add-filter');
+  const count = $('count');
+  const scopeBox = $('scope');
+  const layoutBox = $('layout');
+  const viewButton = $('view-button');
+  const reset = $('reset');
+  const menu = $('menu');
+  const content = $('content');
+  const state = $('state');
+
+  /** What it was last given (`mixer.onChange`). */
+  let seen = null;
+  /** Its data as it's drawn: what it was given, or a change of the viewer's not kept yet. */
+  let mine = {};
+  /** The object types, by id (each its id, name, and icon); null, not read yet. */
   let types = null;
-  /** Whether they're being read, and whether to read them again once they are. */
-  let reading = false;
-  let readAgain = false;
-  /** The objects of the type shown, newest first: null, not found yet. */
+  /** The mixes, by id (each its id, name, and the mix it's in). */
+  let mixes = new Map();
+  /** The names of objects linked to, by id, that aren't among those found. */
+  const named = new Map();
+  /** The objects found, as the query finds them: null, not found yet. */
   let found = null;
-  /** The type they're found of, and what stops finding them. */
   let finding = null;
   let unfind = null;
-  /** Each tile drawn, by the id of the object it shows, kept while it's shown, so its card isn't drawn again. */
-  const drawn = new Map();
-  /** What has the keyboard once it's drawn: the type above the tiles (`type`), a type's row (its id), or the first row (`first`). */
-  let toFocus = null;
+  /** The menu open: 'types', 'filter', 'view', or none. */
+  let opened = null;
+  /** Each object's tile (its card in it), by its id, kept while it's shown, so its card isn't drawn again. */
+  const tiles = new Map();
+  /** Its writes, one after another. */
+  let writing = Promise.resolve();
 
-  mixer.onChange((seen) => {
-    const type = typeof seen.data?.type === 'string' && seen.data.type !== '' ? seen.data.type : null;
-    if (type === asked) asked = null;
-    chosen = type;
-    find(asked ?? chosen);
-    // Given its block again as an object type changes (one made, renamed, or deleted), it reads them again, when it shows them.
-    if (wantsTypes()) void readTypes();
+  search.value = typeof mixer.remembered?.search === 'string' ? mixer.remembered.search : '';
+
+  mixer.onChange((now) => {
+    seen = now;
+    mine = dataOf(now.data);
+    refind();
+    void readTypes();
     draw();
   });
 
-  /** Finds the objects of a type, as they change, newest first; none, it finds nothing. */
-  function find(type) {
-    if (type === finding) return;
-    finding = type;
+  // --- What it's given, and what it is now -------------------------------------------------------------------------
+
+  const plain = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const texts = (value) => (Array.isArray(value) ? value.filter((one) => typeof one === 'string' && one.trim() !== '').map((one) => one.trim()) : []);
+  /** Its data, as settings: written before it held more than one type, `{ type }` is read as `{ types: [type] }`. */
+  function dataOf(data) {
+    const out = {};
+    if (!plain(data)) return out;
+    if (Array.isArray(data.types)) out.types = texts(data.types);
+    else if (typeof data.type === 'string' && data.type !== '') out.types = [data.type];
+    if (Array.isArray(data.where)) out.where = texts(data.where);
+    if (Array.isArray(data.columns)) out.columns = texts(data.columns);
+    for (const key of ['scope', 'layout', 'sort', 'group']) if (typeof data[key] === 'string') out[key] = data[key];
+    return out;
+  }
+  /** An option its type gives it: a list's, a list; any other's, its text. */
+  function option(name) {
+    const value = mixer.options[name];
+    if (['types', 'where', 'columns', 'fixed'].includes(name)) return texts(value);
+    return typeof value === 'string' ? value.trim() : '';
+  }
+  /** Whether its type fixes a setting, hiding its control: `types`, `where`, `scope`, `layout`, `columns`, `sort`, `group`, or `search`. */
+  const fixed = (name) => option('fixed').some((one) => one.toLowerCase() === name);
+
+  /**
+   * The object types a list names, each by its id or its name (any case), as a set of ids; the list empty, null (every
+   * type); the types not read yet, undefined.
+   */
+  function typesOf(list) {
+    if (list.length === 0) return null;
+    if (types === null) return undefined;
+    const ids = new Set();
+    for (const said of list) {
+      if (types.has(said)) ids.add(said);
+      else for (const one of types.values()) if (one.name.toLowerCase() === said.toLowerCase()) ids.add(one.id);
+    }
+    return ids;
+  }
+
+  /** What it shows now: its type's options, then the viewer's settings within them. */
+  function settings() {
+    const pick = (name) => (fixed(name) || mine[name] === undefined ? option(name) : mine[name]);
+    const bound = typesOf(option('types'));
+    const narrowed = fixed('types') ? null : typesOf(mine.types ?? []);
+    let shown = bound;
+    // The viewer narrows within what its type shows; a narrowing naming none of it (its types deleted) isn't one.
+    if (narrowed instanceof Set) {
+      const within = bound instanceof Set ? new Set([...narrowed].filter((id) => bound.has(id))) : narrowed;
+      if (within.size > 0) shown = within;
+    }
+    if (bound === undefined || narrowed === undefined) shown = undefined;
+    const columns = fixed('columns') || mine.columns === undefined ? option('columns') : mine.columns;
+    const layout = pick('layout');
+    return {
+      shown,
+      narrowed: narrowed instanceof Set && narrowed.size > 0,
+      where: [...option('where'), ...(fixed('where') ? [] : (mine.where ?? []))],
+      theirs: fixed('where') ? [] : (mine.where ?? []),
+      scope: option('scope') === 'mix' ? 'mix' : fixed('scope') ? 'everywhere' : mine.scope === 'mix' ? 'mix' : 'everywhere',
+      layout: LAYOUTS.includes(layout) ? layout : 'tiles',
+      columns,
+      sort: pick('sort'),
+      group: pick('group'),
+    };
+  }
+
+  /** Finds the objects of what it shows, as they change: where it looks, of one type when it shows one. */
+  function refind() {
+    if (!seen) return;
+    const now = settings();
+    const query = {};
+    if (now.scope === 'mix' && seen.object.in) query.within = seen.object.in;
+    if (now.shown instanceof Set && now.shown.size === 1) query.type = [...now.shown][0];
+    const sign = JSON.stringify(query);
+    if (sign === finding) return;
+    finding = sign;
     unfind?.();
-    unfind = null;
     found = null;
-    if (type === null) return;
-    unfind = mixer.find({ type, values: [] }, (objects) => {
-      found = objects.slice().reverse();
-      // None found, its type may be gone: deleting a type is refused while anything is of it, so it's read again.
-      if (found.length === 0) void readTypes();
+    unfind = mixer.find(query, (objects) => {
+      found = objects;
+      void readMixes();
       draw();
     });
   }
 
-  /** Whether what it shows needs the object types: choosing one, or its type's name and icon with none of it found. */
-  const wantsTypes = () => choosing || (asked ?? chosen) === null || found === null || found.length === 0;
-
-  /** Reads the object types, one read at a time, the last asked for read once the one under way is done. */
+  /** Reads the object types, for what it names and the types to narrow to. */
   async function readTypes() {
-    if (reading) return void (readAgain = true);
-    reading = true;
     try {
       const response = await fetch('/api/types');
       const body = await response.json().catch(() => null);
@@ -139,215 +239,681 @@
       types = new Map(body.objectTypes.map((one) => [one.id, { id: one.id, name: one.name, icon: one.icon }]));
       if (state.dataset.of === 'types') say('');
     } catch (error) {
-      say(`The object types couldn't be read: ${error instanceof Error ? error.message : error}`, 'types');
-    } finally {
-      reading = false;
+      say(`The object types couldn't be read: ${message(error)}`, 'types');
     }
-    if (readAgain) {
-      readAgain = false;
-      return readTypes();
+    refind();
+    draw();
+  }
+
+  /** Reads the mixes, for each object's mix's name. */
+  let readingMixes = false;
+  async function readMixes() {
+    if (readingMixes) return;
+    readingMixes = true;
+    try {
+      const response = await fetch('/api/mixes');
+      const body = await response.json().catch(() => null);
+      if (response.ok && Array.isArray(body)) mixes = new Map(body.map((one) => [one.id, one]));
+    } finally {
+      readingMixes = false;
     }
     draw();
   }
 
-  /** Says what failed, in red, under what it shows (what it's of, so it's taken back once that's done); '' says nothing. */
+  /** Reads the names of objects linked to that aren't found here, once each. */
+  let naming = false;
+  async function readNames(ids) {
+    if (naming || ids.length === 0) return;
+    naming = true;
+    for (const id of ids) named.set(id, '…');
+    try {
+      const response = await fetch('/api/find', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, values: [] }) });
+      const body = await response.json().catch(() => null);
+      if (response.ok && Array.isArray(body)) for (const one of body) named.set(one.id, one.name);
+    } finally {
+      naming = false;
+    }
+    draw();
+  }
+
+  // --- Values -------------------------------------------------------------------------------------------------------
+
+  const fold = (text) => String(text ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  const message = (error) => (error instanceof Error ? error.message : String(error));
+  let unnamed = new Set();
+
+  /**
+   * An object's value at a path: `name`, `type`, `mix`, `changed`, or `created`, of every object; or a block's value by
+   * its key, then a name in it (`properties.Status`, `file.count`). A property pointing at objects is their names.
+   */
+  function valueAt(object, path) {
+    const lower = path.toLowerCase();
+    if (lower === 'name') return object.name;
+    if (lower === 'type') return object.typeName;
+    if (lower === 'mix') return mixes.get(object.in)?.name ?? '';
+    if (lower === 'changed') return object.changed;
+    if (lower === 'created') return object.created;
+    const dot = path.indexOf('.');
+    const values = plain(object.values) ? object.values : {};
+    if (dot === -1) return values[path];
+    const key = path.slice(0, dot);
+    const rest = path.slice(dot + 1);
+    const block = values[key];
+    if (!plain(block)) return undefined;
+    let at = Object.hasOwn(block, rest) ? block[rest] : rest.split('.').reduce((held, part) => (plain(held) ? held[part] : undefined), block);
+    if (plain(at) && typeof at.$links === 'string') {
+      const ids = object.links?.[key]?.[at.$links] ?? [];
+      at = ids.map((id) => {
+        const one = byId.get(id)?.name ?? named.get(id);
+        if (one === undefined) unnamed.add(id);
+        return one ?? '…';
+      });
+    }
+    return at;
+  }
+  let byId = new Map();
+
+  const present = (value) => !(value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0));
+  const textOf = (value) => (value === undefined || value === null ? '' : Array.isArray(value) ? value.map(textOf).join(', ') : plain(value) ? JSON.stringify(value) : String(value));
+  const number = (value) => (typeof value === 'number' ? value : /^\s*-?\d+(\.\d+)?\s*$/.test(String(value)) ? Number(value) : NaN);
+  /** One value against another, as numbers when both are, else as text (any case; numbers in text by their worth). */
+  function compare(a, b) {
+    const x = number(a);
+    const y = number(b);
+    if (!Number.isNaN(x) && !Number.isNaN(y)) return x - y;
+    return fold(textOf(a)).localeCompare(fold(textOf(b)), undefined, { numeric: true });
+  }
+
+  /**
+   * A filter, as it's written: `<path> <op> <value>`, its op one of `=`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, or
+   * `exists` and `missing`, which take no value; a path alone, `exists`.
+   */
+  function parse(text) {
+    let match = /^(.+?)\s+(contains|exists|missing)(?:\s+(.*))?$/i.exec(text);
+    if (match) return { path: match[1].trim(), op: match[2].toLowerCase(), value: (match[3] ?? '').trim() };
+    match = /^(.+?)\s*(!=|<=|>=|=|<|>)\s*(.*)$/.exec(text);
+    if (match) return { path: match[1].trim(), op: match[2], value: match[3].trim() };
+    return { path: text.trim(), op: 'exists', value: '' };
+  }
+  /** Whether an object meets a filter: a list meets one when any of it does; one with no value is never equal, but is unequal. */
+  function meets(object, filter) {
+    const value = valueAt(object, filter.path);
+    const has = present(value);
+    if (filter.op === 'exists') return has;
+    if (filter.op === 'missing') return !has;
+    const items = Array.isArray(value) ? value : [value];
+    if (filter.op === 'contains') return has && items.some((one) => fold(textOf(one)).includes(fold(filter.value)));
+    if (filter.op === '!=') return !has || !items.some((one) => compare(one, filter.value) === 0);
+    if (!has) return false;
+    return items.some((one) => {
+      const d = compare(one, filter.value);
+      return filter.op === '=' ? d === 0 : filter.op === '<' ? d < 0 : filter.op === '<=' ? d <= 0 : filter.op === '>' ? d > 0 : d >= 0;
+    });
+  }
+
+  /** A filter as it's shown: its value by its label (`Status != Done`, `File count > 0`, `Owner exists`). */
+  function saidOf(text) {
+    const filter = parse(text);
+    return [label(filter.path), filter.op, filter.value].filter((part) => part !== '').join(' ');
+  }
+
+  /** An order, as it's written: a path, then `asc` (when it says none) or `desc`; none, the newest first. */
+  function orderOf(text) {
+    const match = /^(.*?)(?:\s+(asc|desc))?$/i.exec(text.trim());
+    const path = match?.[1].trim() ?? '';
+    return path === '' ? { path: 'created', desc: true } : { path, desc: (match?.[2] ?? '').toLowerCase() === 'desc' };
+  }
+
+  /** What a column is called: a universal one by its name, a property by its name, any other value by its block and name. */
+  function label(path) {
+    const lower = path.toLowerCase();
+    if (UNIVERSAL.includes(lower)) return lower.charAt(0).toUpperCase() + lower.slice(1);
+    const dot = path.indexOf('.');
+    if (dot === -1) return path;
+    const key = path.slice(0, dot);
+    return key === 'properties' ? path.slice(dot + 1) : `${key.charAt(0).toUpperCase()}${key.slice(1)} ${path.slice(dot + 1)}`;
+  }
+
+  /** A date as it's read: today, its time; this year, its day; else its day and year. A day alone, its day. */
+  function when(text) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(text);
+    const at = new Date(day ? `${text}T00:00` : text);
+    if (Number.isNaN(at.getTime())) return String(text);
+    const now = new Date();
+    if (!day && at.toDateString() === now.toDateString()) return at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  }
+  /** A value as a cell shows it. */
+  function shown(value) {
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'boolean') return value ? '✓' : '';
+    if (typeof value === 'number') return value.toLocaleString();
+    if (typeof value === 'string') return /^\d{4}-\d{2}-\d{2}(T|$)/.test(value) ? when(value) : value;
+    if (Array.isArray(value)) return value.map(shown).filter((one) => one !== '').join(', ');
+    return JSON.stringify(value);
+  }
+  function cell(object, path) {
+    if (path.toLowerCase() === 'type') return `${object.icon} ${object.typeName}`;
+    return shown(valueAt(object, path));
+  }
+
+  /** The paths of the objects' values, the universal ones first, then the most held first: what may be a column, an order, or a grouping. */
+  function pathsIn(objects) {
+    const counts = new Map();
+    for (const object of objects) {
+      for (const [key, value] of Object.entries(plain(object.values) ? object.values : {})) {
+        if (plain(value)) for (const name of Object.keys(value)) counts.set(`${key}.${name}`, (counts.get(`${key}.${name}`) ?? 0) + 1);
+        else counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    return [...UNIVERSAL, ...[...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([path]) => path)];
+  }
+
+  // --- Changing it --------------------------------------------------------------------------------------------------
+
+  /** Changes the viewer's settings, kept in its data (shown at once, and again as it's kept); refused, said so. */
+  function change(edit) {
+    const before = mine;
+    const next = edit({ ...mine });
+    for (const key of Object.keys(next)) if (next[key] === undefined || (['types', 'where'].includes(key) && next[key].length === 0)) delete next[key];
+    mine = next;
+    refind();
+    draw();
+    writing = writing.then(async () => {
+      const kept = plain(seen?.data) ? { ...seen.data } : {};
+      delete kept.type;
+      for (const key of ['types', 'where', 'columns', 'scope', 'layout', 'sort', 'group']) delete kept[key];
+      try {
+        await mixer.set({ ...kept, ...next });
+        if (state.dataset.of === 'write') say('');
+      } catch (error) {
+        if (mine === next) mine = before;
+        refind();
+        say(`Not kept: ${message(error)}`, 'write');
+        draw();
+      }
+    });
+  }
+
   function say(text, of = '') {
     state.textContent = text;
     state.className = text ? 'said failed' : 'said';
     state.dataset.of = of;
   }
 
-  /**
-   * Draws what it shows now: the types to choose from, with none chosen, or another being chosen, or its type deleted;
-   * else its type's objects, once found, or that there are none.
-   */
-  function draw() {
-    const showing = asked ?? chosen;
-    let what = 'nothing';
-    let type = null;
-    if (showing === null || choosing) what = 'choose';
-    else if (found === null) what = 'nothing';
-    else if (found.length > 0) {
-      what = 'objects';
-      type = { name: found[0].typeName, icon: found[0].icon };
-    } else if (types?.has(showing)) {
-      what = 'objects';
-      type = types.get(showing);
-    } else if (types !== null && !reading) what = 'gone';
-    if ((what === 'choose' || what === 'gone') && types === null) what = 'nothing';
-    shown.hidden = what !== 'objects';
-    chooser.hidden = what !== 'choose' && what !== 'gone';
-    gone.hidden = what !== 'gone';
-    if (what === 'objects') drawObjects(type);
-    if (!chooser.hidden) drawTypes(what === 'gone' ? null : showing);
-    // What was to have the keyboard has it once it's drawn; what's drawn being something else, nothing's given it.
-    const target =
-      toFocus === 'type' ? (shown.hidden ? null : typeButton)
-      : toFocus === null || chooser.hidden ? null
-      : (typesList.querySelector(`[data-id="${CSS.escape(toFocus)}"]`) ?? typesList.querySelector('button'));
-    if (target) target.focus();
-    if (target || what !== 'nothing') toFocus = null;
+  search.addEventListener('input', () => {
+    mixer.remember(search.value === '' ? null : { search: search.value });
+    draw();
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      content.querySelector('[data-id]')?.focus();
+    }
+  });
+  for (const box of [scopeBox, layoutBox]) {
+    box.addEventListener('click', (event) => {
+      const value = event.target.closest('button')?.dataset.value;
+      if (!value) return;
+      change((now) => ({ ...now, [box === scopeBox ? 'scope' : 'layout']: value }));
+    });
+  }
+  typesButton.addEventListener('click', () => toggleMenu('types'));
+  addFilter.addEventListener('click', () => toggleMenu('filter'));
+  viewButton.addEventListener('click', () => toggleMenu('view'));
+  reset.addEventListener('click', () => {
+    opened = null;
+    change(() => ({}));
+  });
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || opened === null) return;
+    event.preventDefault();
+    toggleMenu(opened);
+  });
+
+  function toggleMenu(which) {
+    opened = opened === which ? null : which;
+    if (opened === 'types') void readTypes();
+    draw();
+    if (opened === 'filter') menu.querySelector('input')?.focus();
   }
 
-  /** Draws the object types to choose from, by name, the one shown checked, Cancel going back to it. */
-  function drawTypes(current) {
-    const had = typesList.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-    const all = [...types.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-    noTypes.hidden = all.length > 0;
-    cancel.hidden = current === null;
-    typesList.replaceChildren(
-      ...all.map((one) => {
-        const row = document.createElement('li');
-        const button = document.createElement('button');
-        button.dataset.id = one.id;
-        const icon = document.createElement('span');
-        icon.className = 'icon';
-        icon.setAttribute('aria-hidden', 'true');
-        icon.textContent = one.icon;
-        const name = document.createElement('span');
-        name.className = 'name';
-        name.textContent = one.name;
-        button.append(icon, name);
-        if (one.id === current) {
-          button.setAttribute('aria-current', 'true');
-          const now = document.createElement('span');
-          now.className = 'now';
-          now.setAttribute('aria-hidden', 'true');
-          now.textContent = '✓';
-          button.append(now);
-        }
-        button.addEventListener('click', () => void choose(one.id));
-        row.append(button);
-        return row;
+  // --- Drawing ------------------------------------------------------------------------------------------------------
+
+  function draw() {
+    if (!seen) return;
+    const now = settings();
+    unnamed = new Set();
+    byId = new Map((found ?? []).map((one) => [one.id, one]));
+    drawBar(now);
+    drawMenu(now);
+    if (found === null || now.shown === undefined) {
+      content.replaceChildren();
+      return;
+    }
+    let objects = found.filter((one) => one.id !== seen.object.id);
+    if (now.shown instanceof Set) objects = objects.filter((one) => now.shown.has(one.type));
+    const filters = now.where.map(parse);
+    objects = objects.filter((one) => filters.every((filter) => meets(one, filter)));
+    const words = fold(search.value.trim());
+    if (words !== '' && !fixed('search')) objects = objects.filter((one) => fold(one.name).includes(words) || fold(one.typeName).startsWith(words));
+    const order = orderOf(now.sort);
+    objects.sort((a, b) => {
+      const x = valueAt(a, order.path);
+      const y = valueAt(b, order.path);
+      // What has no value is last, whichever way it's ordered.
+      if (!present(x) || !present(y)) return Number(!present(x)) - Number(!present(y));
+      const d = compare(Array.isArray(x) ? x[0] : x, Array.isArray(y) ? y[0] : y);
+      return order.desc ? -d : d;
+    });
+    count.textContent = objects.length.toLocaleString();
+    const groups = groupsOf(objects, now.group);
+    if (now.layout === 'rows') drawRows(groups, now);
+    else if (now.layout === 'board') drawBoard(groups, now);
+    else drawTiles(groups);
+    if (objects.length === 0) {
+      const none = document.createElement('p');
+      none.className = 'said';
+      none.textContent = filters.length > 0 || words !== '' || now.shown instanceof Set ? 'Nothing here matches.' : 'None yet.';
+      if (now.layout !== 'board') content.replaceChildren(none);
+    }
+    if (unnamed.size > 0) void readNames([...unnamed].filter((id) => !named.has(id)));
+  }
+
+  /** The objects by what they're grouped by, in order (no value last); grouped by nothing, one group. */
+  function groupsOf(objects, path) {
+    if (path === '') return [{ label: '', value: undefined, objects }];
+    const groups = new Map();
+    for (const object of objects) {
+      const value = valueAt(object, path);
+      const key = present(value) ? textOf(value) : '';
+      if (!groups.has(key)) groups.set(key, { label: key === '' ? 'None' : path.toLowerCase() === 'type' ? `${object.icon} ${key}` : shown(value), value: present(value) ? value : null, objects: [] });
+      groups.get(key).objects.push(object);
+    }
+    return [...groups.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : compare(a, b))).map(([, group]) => group);
+  }
+
+  function drawBar(now) {
+    search.hidden = fixed('search');
+    typesButton.hidden = fixed('types');
+    const shownTypes = now.shown instanceof Set ? [...now.shown].map((id) => types?.get(id)).filter(Boolean) : [];
+    $('types-said').textContent = now.shown === null ? 'All types' : shownTypes.length === 1 ? `${shownTypes[0].icon} ${shownTypes[0].name}` : `${shownTypes.length} types`;
+    typesButton.classList.toggle('quiet', !now.narrowed && option('types').length === 0);
+    typesButton.setAttribute('aria-expanded', String(opened === 'types'));
+    addFilter.hidden = fixed('where');
+    addFilter.setAttribute('aria-expanded', String(opened === 'filter'));
+    filtersBox.replaceChildren(
+      ...now.theirs.map((text) => {
+        const chip = document.createElement('button');
+        chip.className = 'chip';
+        chip.title = `Take off the filter ${text}`;
+        const said = document.createElement('span');
+        said.className = 'text';
+        said.textContent = saidOf(text);
+        const x = document.createElement('span');
+        x.className = 'x';
+        x.setAttribute('aria-hidden', 'true');
+        x.textContent = '✕';
+        chip.append(said, x);
+        chip.addEventListener('click', () => change((was) => ({ ...was, where: (was.where ?? []).filter((one) => one !== text) })));
+        return chip;
       }),
     );
-    // Drawn again, the one that had the keyboard keeps it.
-    if (had) typesList.querySelector(`[data-id="${CSS.escape(had)}"]`)?.focus();
-  }
-
-  /** Shows a type's objects: kept as its data, the one shown meanwhile; refused (changed since), it says why. */
-  async function choose(id) {
-    choosing = false;
-    toFocus = 'type';
-    say('');
-    if (id === (asked ?? chosen)) return draw();
-    asked = id;
-    find(id);
-    draw();
-    try {
-      await mixer.set({ type: id });
-    } catch (error) {
-      if (asked !== id) return;
-      asked = null;
-      choosing = true;
-      toFocus = id;
-      find(chosen);
-      say(`Not chosen: ${error instanceof Error ? error.message : error}`);
-      draw();
+    scopeBox.hidden = fixed('scope') || option('scope') === 'mix' || !seen.object.in;
+    for (const one of scopeBox.children) {
+      one.classList.toggle('chosen', one.dataset.value === now.scope);
+      if (one.dataset.value === 'mix') one.textContent = `In ${mixes.get(seen.object.in)?.name ?? 'its mix'}`;
     }
+    layoutBox.hidden = fixed('layout');
+    for (const one of layoutBox.children) one.classList.toggle('chosen', one.dataset.value === now.layout);
+    viewButton.hidden = fixed('columns') && fixed('sort') && fixed('group');
+    viewButton.setAttribute('aria-expanded', String(opened === 'view'));
+    reset.hidden = Object.keys(mine).length === 0;
   }
 
-  typeButton.addEventListener('click', () => {
-    choosing = true;
-    toFocus = asked ?? chosen ?? 'first';
-    say('');
-    void readTypes();
-    draw();
-  });
-  cancel.addEventListener('click', back);
-  // Escape, choosing another type, goes back to the one shown, never closing its window.
-  addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || !choosing || (asked ?? chosen) === null) return;
-    event.preventDefault();
-    back();
-  });
-
-  /** Goes back from choosing to the type shown. */
-  function back() {
-    choosing = false;
-    toFocus = 'type';
-    say('');
-    draw();
-  }
-
-  /** Draws the line naming its type and how many are of it, then each of them, as its card, newest first; none, that it's so. */
-  function drawObjects(type) {
-    // Counted by the type's name, as it's written, never made plural: a name's plural can't be told (Notes, Person).
-    const said = `${type.name}: ${found.length.toLocaleString()}`;
-    document.getElementById('type-icon').textContent = type.icon;
-    document.getElementById('type-name').textContent = type.name;
-    typeButton.title = `${said} · Show another object type`;
-    typeButton.setAttribute('aria-label', `${said}. Show another object type`);
-    count.textContent = found.length > 0 ? found.length.toLocaleString() : '';
-    list.hidden = found.length === 0;
-    list.setAttribute('aria-label', said);
-    none.hidden = found.length > 0;
-    none.textContent = 'None yet.';
-    const had = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-    const ids = new Set(found.map((object) => object.id));
-    for (const [id, row] of drawn) {
-      if (ids.has(id)) continue;
-      row.remove();
-      drawn.delete(id);
-    }
-    const items = found.map((object) => {
-      const row = drawn.get(object.id) ?? made(object.id);
-      drawn.set(object.id, row);
-      const button = row.firstElementChild;
-      button.querySelector('.unseen').textContent = object.name;
-      button.title = `Open ${object.name}`;
+  /** The menu open, under the line: the types to narrow to; a filter to add; or the columns, order, and grouping. */
+  function drawMenu(now) {
+    menu.hidden = opened === null;
+    if (opened === null) return menu.replaceChildren();
+    // Drawn again only as what it offers changes, so what's being typed in it stays.
+    const sign = JSON.stringify([opened, now, types ? [...types.keys()] : null, opened === 'view' ? pathsIn(found ?? []) : null]);
+    if (menu.dataset.sign === sign) return;
+    menu.dataset.sign = sign;
+    const heading = (text) => Object.assign(document.createElement('h3'), { textContent: text });
+    const check = (text, on, act) => {
+      const row = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = on;
+      box.addEventListener('change', act);
+      row.append(box, document.createTextNode(text));
       return row;
-    });
-    // In order, each tile moved only when it's out of its place, so a card already drawn isn't drawn again.
-    let next = list.firstElementChild;
+    };
+    const parts = [];
+    if (opened === 'types') {
+      parts.push(heading('Show'));
+      const bound = typesOf(option('types'));
+      const offered = [...(types?.values() ?? [])].filter((one) => !(bound instanceof Set) || bound.has(one.id)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+      const chosen = new Set(now.narrowed && now.shown instanceof Set ? now.shown : []);
+      const checks = document.createElement('div');
+      checks.className = 'checks';
+      checks.append(check(option('types').length > 0 ? 'All of them' : 'All types', chosen.size === 0, () => change((was) => ({ ...was, types: [] }))));
+      for (const one of offered) {
+        checks.append(check(`${one.icon} ${one.name}`, chosen.has(one.id), () => {
+          const next = new Set(chosen);
+          if (next.has(one.id)) next.delete(one.id);
+          else next.add(one.id);
+          change((was) => ({ ...was, types: [...next] }));
+        }));
+      }
+      parts.push(checks);
+    } else if (opened === 'filter') {
+      parts.push(heading('Add a filter'));
+      const line = document.createElement('div');
+      line.className = 'line';
+      const field = document.createElement('input');
+      field.type = 'text';
+      field.placeholder = 'properties.Status != Ready';
+      field.setAttribute('aria-label', 'A filter');
+      field.spellcheck = false;
+      const add = document.createElement('button');
+      add.className = 'chip';
+      add.textContent = 'Add';
+      const keep = () => {
+        const text = field.value.replace(/\s+/g, ' ').trim();
+        if (text === '') return;
+        opened = null;
+        change((was) => ({ ...was, where: [...(was.where ?? []).filter((one) => one !== text), text] }));
+      };
+      add.addEventListener('click', keep);
+      field.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          keep();
+        }
+      });
+      line.append(field, add);
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = 'A value (name, type, mix, changed, created, or a block’s, as properties.Status or file.count), then =, !=, <, <=, >, >=, contains, exists, or missing, then what it’s compared with.';
+      parts.push(line, hint);
+    } else {
+      const paths = pathsIn(found ?? []).filter((path) => path !== 'name');
+      if (!fixed('columns') && now.layout === 'rows') {
+        parts.push(heading('Columns'));
+        const checks = document.createElement('div');
+        checks.className = 'checks';
+        for (const path of paths) {
+          const on = now.columns.includes(path);
+          checks.append(check(label(path), on, () => change((was) => ({ ...was, columns: on ? now.columns.filter((one) => one !== path) : [...now.columns, path] }))));
+        }
+        parts.push(checks);
+      }
+      const choice = (title, value, offer, set) => {
+        const select = document.createElement('select');
+        select.setAttribute('aria-label', title);
+        for (const [path, text] of offer) select.append(new Option(text, path, false, path === value));
+        if (![...select.options].some((one) => one.value === value)) select.append(new Option(label(value), value, false, true));
+        select.addEventListener('change', () => set(select.value));
+        return select;
+      };
+      if (!fixed('sort')) {
+        parts.push(heading('Order'));
+        const order = orderOf(now.sort);
+        const line = document.createElement('div');
+        line.className = 'line';
+        const by = choice('Order by', order.path, [['name', 'Name'], ...paths.map((path) => [path, label(path)])], (path) => change((was) => ({ ...was, sort: `${path}${order.desc ? ' desc' : ''}` })));
+        const way = choice('Which way', order.desc ? 'desc' : 'asc', [['asc', 'Ascending'], ['desc', 'Descending']], (dir) => change((was) => ({ ...was, sort: `${order.path}${dir === 'desc' ? ' desc' : ''}` })));
+        line.append(by, way);
+        parts.push(line);
+      }
+      if (!fixed('group')) {
+        parts.push(heading(now.layout === 'board' ? 'Lanes by' : 'Group by'));
+        parts.push(choice('Group by', now.group, [['', 'Nothing'], ...paths.map((path) => [path, label(path)])], (path) => change((was) => ({ ...was, group: path }))));
+      }
+    }
+    const done = document.createElement('button');
+    done.className = 'chip quiet done';
+    done.textContent = 'Done';
+    done.addEventListener('click', () => toggleMenu(opened));
+    menu.replaceChildren(...parts, done);
+  }
+
+  /** Rows: a heading over each group, a line for each object, its name then a cell for each column, its own columns. */
+  function drawRows(groups, now) {
+    const columns = now.columns.filter((path) => path.toLowerCase() !== 'name');
+    const grid = document.createElement('div');
+    grid.className = 'rows';
+    grid.style.setProperty('--columns', `minmax(160px, 2fr)${' minmax(70px, 1fr)'.repeat(columns.length)}`);
+    const head = document.createElement('div');
+    head.className = 'head';
+    const order = orderOf(now.sort);
+    for (const path of ['name', ...columns]) {
+      const th = document.createElement('div');
+      th.className = `th${fixed('sort') ? '' : ' sorts'}`;
+      th.textContent = label(path) + (order.path.toLowerCase() === path.toLowerCase() ? (order.desc ? ' ↓' : ' ↑') : '');
+      if (!fixed('sort')) {
+        th.title = `Order by ${label(path)}`;
+        th.addEventListener('click', () => change((was) => ({ ...was, sort: `${path}${order.path.toLowerCase() === path.toLowerCase() && !order.desc ? ' desc' : ''}` })));
+      }
+      head.append(th);
+    }
+    grid.append(head);
+    const parts = [];
+    for (const group of groups) {
+      if (group.label !== '') {
+        const heading = document.createElement('div');
+        heading.className = 'heading';
+        heading.style.gridColumn = '1 / -1';
+        heading.append(group.label, Object.assign(document.createElement('span'), { className: 'n', textContent: group.objects.length.toLocaleString() }));
+        grid.append(heading);
+      }
+      for (const object of group.objects) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.setAttribute('role', 'link');
+        row.dataset.id = object.id;
+        row.tabIndex = 0;
+        const name = document.createElement('div');
+        name.className = 'cell name';
+        name.append(Object.assign(document.createElement('span'), { className: 'icon', textContent: object.icon }), Object.assign(document.createElement('span'), { className: 'text', textContent: object.name }));
+        name.title = object.name;
+        row.append(name);
+        for (const path of columns) {
+          const one = document.createElement('div');
+          one.className = 'cell';
+          one.textContent = cell(object, path);
+          one.title = one.textContent;
+          row.append(one);
+        }
+        row.addEventListener('click', () => mixer.open(object.id));
+        row.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') mixer.open(object.id);
+          else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const all = [...content.querySelectorAll('.row')];
+            const next = all[all.indexOf(row) + (event.key === 'ArrowDown' ? 1 : -1)];
+            if (next) next.focus();
+            else if (event.key === 'ArrowUp') search.focus();
+          }
+        });
+        row.addEventListener('focus', () => row.classList.add('focus'));
+        row.addEventListener('blur', () => row.classList.remove('focus'));
+        grid.append(row);
+      }
+    }
+    parts.push(grid);
+    const had = document.activeElement?.dataset?.id;
+    // Rows draw no cards: the tiles and lanes kept for another layout are let go, and made again when it's shown.
+    tiles.clear();
+    boxes.clear();
+    content.replaceChildren(...parts);
+    if (had) content.querySelector(`.row[data-id="${CSS.escape(had)}"]`)?.focus();
+  }
+
+  /** An object's tile, its card filling it, opening it; kept while it's shown, so its card is drawn once. */
+  function tileOf(object) {
+    let item = tiles.get(object.id);
+    if (!item) {
+      item = document.createElement('li');
+      const button = document.createElement('button');
+      button.className = 'tile';
+      button.dataset.id = object.id;
+      const card = document.createElement('span');
+      card.className = 'card';
+      card.setAttribute('aria-hidden', 'true');
+      button.append(card, Object.assign(document.createElement('span'), { className: 'unseen' }));
+      button.addEventListener('click', () => mixer.open(object.id));
+      button.addEventListener('dragstart', (event) => {
+        event.dataTransfer.setData('text/plain', object.id);
+        event.dataTransfer.effectAllowed = 'move';
+      });
+      item.append(button);
+      mixer.card(object.id, card);
+      tiles.set(object.id, item);
+    }
+    const button = item.firstElementChild;
+    button.querySelector('.unseen').textContent = object.name;
+    button.title = `Open ${object.name}`;
+    return item;
+  }
+
+  /**
+   * Puts these elements in a container, in order, each moved only when it's out of place, and whole where the browser
+   * can, so a card's page isn't loaded again; elsewhere, a card moved is drawn anew.
+   */
+  function place(container, items) {
+    let next = container.firstElementChild;
     for (const item of items) {
-      if (item === next) next = next.nextElementSibling;
-      else put(item, next);
+      if (item === next) {
+        next = next.nextElementSibling;
+        continue;
+      }
+      let moved = false;
+      if (item.isConnected && typeof container.moveBefore === 'function') {
+        try {
+          container.moveBefore(item, next);
+          moved = true;
+        } catch {}
+      }
+      if (!moved) {
+        const was = item.isConnected;
+        container.insertBefore(item, next);
+        const card = item.firstElementChild?.classList.contains('tile') ? item.querySelector('.card') : null;
+        if (was && card) {
+          card.replaceChildren();
+          mixer.card(item.firstElementChild.dataset.id, card);
+        }
+      }
     }
     while (next) {
       const after = next.nextElementSibling;
       next.remove();
       next = after;
     }
-    // Drawn again, the one that had the keyboard keeps it.
-    if (had && !list.contains(document.activeElement)) list.querySelector(`[data-id="${CSS.escape(had)}"]`)?.focus();
+  }
+
+  /** Lets go of the tiles of objects no longer shown. */
+  function forget(shownIds) {
+    for (const id of [...tiles.keys()]) if (!shownIds.has(id)) tiles.delete(id);
+  }
+
+  /** Containers kept by what they hold, so a redraw moves tiles within them rather than making them again. */
+  const boxes = new Map();
+  function box(key, make) {
+    let one = boxes.get(key);
+    if (!one) boxes.set(key, (one = make()));
+    return one;
+  }
+
+  /** Tiles: a heading over each group, its objects' cards, each in a tile of one size. */
+  function drawTiles(groups) {
+    const parts = [];
+    const ids = new Set();
+    for (const group of groups) {
+      if (group.label !== '') {
+        const heading = document.createElement('div');
+        heading.className = 'heading';
+        heading.append(group.label, Object.assign(document.createElement('span'), { className: 'n', textContent: group.objects.length.toLocaleString() }));
+        parts.push(heading);
+      }
+      const list = box(`tiles:${group.label}`, () => Object.assign(document.createElement('ul'), { className: 'tiles' }));
+      parts.push(list);
+      for (const object of group.objects) ids.add(object.id);
+    }
+    put(parts);
+    groups.forEach((group, at) => place(boxes.get(`tiles:${group.label}`), group.objects.map((object) => {
+      const item = tileOf(object);
+      item.firstElementChild.draggable = false;
+      return item;
+    })));
+    forget(ids);
+    keepBoxes(groups.map((group) => `tiles:${group.label}`));
   }
 
   /**
-   * Puts a tile before another (none, last): moved whole where the browser can, the page of the card in it staying as
-   * it is; elsewhere, a page moved is loaded again, so its card is drawn anew.
+   * A board: a lane for each value of what it's grouped by (one, grouped by nothing), each object's card in its lane.
+   * Grouped by a property, a card dragged to another lane sets it to that lane's value (None, takes it off).
    */
-  function put(row, before) {
-    if (row.parentNode === list && typeof list.moveBefore === 'function') {
-      try {
-        return list.moveBefore(row, before);
-      } catch {
-        // Moved as any element is, below.
-      }
-    }
-    const moving = row.isConnected;
-    list.insertBefore(row, before);
-    const card = row.querySelector('.card');
-    if (!moving || !card) return;
-    card.replaceChildren();
-    mixer.card(row.firstElementChild.dataset.id, card);
+  function drawBoard(groups, now) {
+    const property = /^properties\.(.+)$/i.exec(now.group)?.[1] ?? null;
+    const board = box('board', () => Object.assign(document.createElement('div'), { className: 'board' }));
+    const lanes = groups.length > 0 ? groups : [{ label: now.group === '' ? '' : 'None', value: null, objects: [] }];
+    const ids = new Set();
+    const laneEls = lanes.map((group) => {
+      const lane = box(`lane:${group.label}`, () => makeLane());
+      lane.dataset.value = JSON.stringify(group.value ?? null);
+      lane.dataset.property = property ?? '';
+      const heading = lane.querySelector('.heading');
+      heading.replaceChildren(group.label || 'All', Object.assign(document.createElement('span'), { className: 'n', textContent: group.objects.length.toLocaleString() }));
+      for (const object of group.objects) ids.add(object.id);
+      return lane;
+    });
+    put([board]);
+    place(board, laneEls);
+    lanes.forEach((group) => place(boxes.get(`lane:${group.label}`).querySelector('ul'), group.objects.map((object) => {
+      const item = tileOf(object);
+      item.firstElementChild.draggable = property !== null;
+      return item;
+    })));
+    forget(ids);
+    keepBoxes(['board', ...lanes.map((group) => `lane:${group.label}`)]);
   }
 
-  /** A tile of an object: its card, filling it, and opening it. */
-  function made(id) {
-    const row = document.createElement('li');
-    const button = document.createElement('button');
-    button.dataset.id = id;
-    const card = document.createElement('span');
-    card.className = 'card';
-    card.setAttribute('aria-hidden', 'true');
-    const name = document.createElement('span');
-    name.className = 'unseen';
-    button.append(card, name);
-    button.addEventListener('click', () => mixer.open(id));
-    row.append(button);
-    mixer.card(id, card);
-    return row;
+  function makeLane() {
+    const lane = document.createElement('section');
+    lane.className = 'lane';
+    lane.append(Object.assign(document.createElement('div'), { className: 'heading' }), document.createElement('ul'));
+    lane.addEventListener('dragover', (event) => {
+      if (!lane.dataset.property) return;
+      event.preventDefault();
+      lane.classList.add('over');
+    });
+    lane.addEventListener('dragleave', () => lane.classList.remove('over'));
+    lane.addEventListener('drop', async (event) => {
+      lane.classList.remove('over');
+      const name = lane.dataset.property;
+      const id = event.dataTransfer.getData('text/plain');
+      if (!name || !id) return;
+      event.preventDefault();
+      try {
+        await mixer.act(`${id}/properties`, 'set', { name, value: JSON.parse(lane.dataset.value) });
+      } catch (error) {
+        say(`Not moved: ${message(error)}`);
+      }
+    });
+    return lane;
+  }
+
+  /** Puts what it shows in its place, moving what's there already rather than making it again. */
+  function put(parts) {
+    if (parts.length === content.children.length && parts.every((part, at) => content.children[at] === part)) return;
+    place(content, parts);
+  }
+  /** Lets go of the containers no longer shown. */
+  function keepBoxes(keys) {
+    const keep = new Set(keys);
+    for (const key of [...boxes.keys()]) if (!keep.has(key)) boxes.delete(key);
   }
 </script>
 </body>

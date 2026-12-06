@@ -1,0 +1,162 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  main { box-sizing: border-box; width: 100%; max-width: 760px; padding: 8px 12px calc(14px + var(--mixer-bar)); font-size: 13px; line-height: 1.4; }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 7px; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--mixer-fill); }
+  button:disabled { cursor: default; opacity: .45; }
+  button:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .top h2 { margin: 0; font-size: 15px; }
+  .top .when { flex: 1 1 auto; font-size: 12px; opacity: .6; }
+  .act { flex: none; padding: 3px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--mixer-line); white-space: nowrap; }
+  .note { margin: 4px 0 10px; font-size: 12px; opacity: .65; }
+  h3 { margin: 16px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; opacity: .55; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-top: 1px solid var(--mixer-line); }
+  li .icon { flex: none; width: 22px; font-size: 16px; text-align: center; }
+  li .about { flex: 1 1 auto; min-width: 0; }
+  li .name { font-weight: 600; }
+  li .key { margin-left: 6px; font-size: 12px; opacity: .55; }
+  li .line { font-size: 12px; opacity: .65; }
+  li .why { font-size: 12px; color: #b25000; }
+  .said { margin: 0; padding: 9px 0; opacity: .55; }
+  #state:empty { display: none; }
+  #state.failed { color: #d70015; opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h2>Block types</h2>
+    <span class="when" id="when"></span>
+    <button class="act" id="fetch">Fetch now</button>
+  </div>
+  <p class="note" id="note" hidden></p>
+  <section id="installed-box" hidden><h3>Installed</h3><ul id="installed"></ul></section>
+  <section id="other-box" hidden><h3>In the store</h3><ul id="other"></ul></section>
+  <p class="said" id="empty" hidden>The store hasn't been reached yet.</p>
+  <p id="state" class="said" role="status" aria-live="polite"></p>
+</main>
+<script>
+  // The Store: the store's block types, as Mixer has them (`/api/store`): those installed, each with its version and
+  // what keeps it from updating, if anything; then every other the store has, to install. Install and Uninstall ask
+  // the engine, which refuses an uninstall while anything places or holds the block type, saying why. Fetch now
+  // fetches the store, taking its updates, as Mixer does by itself every hour.
+
+  const $ = (id) => document.getElementById(id);
+  const state = $('state');
+  /** What's being asked: the id of the block type being installed or uninstalled, 'fetch', or none. */
+  let busy = null;
+  /** The store as last read. */
+  let store = null;
+
+  mixer.onChange(() => void read());
+
+  function say(text) {
+    state.textContent = text;
+    state.className = text ? 'said failed' : 'said';
+  }
+  const message = (error) => (error instanceof Error ? error.message : String(error));
+
+  /** Asks the engine, giving what it answers, or failing with what it said. */
+  async function call(method, path) {
+    const response = await fetch(path, { method });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(body?.error ?? response.statusText);
+    return body;
+  }
+
+  async function read() {
+    try {
+      store = await call('GET', '/api/store');
+    } catch (error) {
+      say(`The store couldn't be read: ${message(error)}`);
+    }
+    draw();
+  }
+
+  /** Does something to the store (fetches it, installs one, uninstalls one), then reads it again. */
+  async function ask(what, method, path, done) {
+    if (busy !== null) return;
+    busy = what;
+    say('');
+    draw();
+    try {
+      const after = await call(method, path);
+      if (Array.isArray(after?.blockTypes)) store = after;
+      else await read();
+      if (done) say('');
+    } catch (error) {
+      say(message(error));
+    } finally {
+      busy = null;
+      await read();
+    }
+  }
+
+  $('fetch').addEventListener('click', () => void ask('fetch', 'POST', '/api/store'));
+
+  function when(text) {
+    const at = new Date(text);
+    if (Number.isNaN(at.getTime())) return '';
+    return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function draw() {
+    if (!store) return;
+    $('when').textContent = store.inPlace ? '' : store.error ? `Couldn't fetch it: ${store.error}` : store.fetched ? `Fetched ${when(store.fetched)}` : 'Not fetched yet';
+    const fetchButton = $('fetch');
+    fetchButton.hidden = store.inPlace;
+    fetchButton.disabled = busy !== null;
+    fetchButton.textContent = busy === 'fetch' ? 'Fetching…' : 'Fetch now';
+    const note = $('note');
+    note.hidden = !store.inPlace && store.firstInstall;
+    note.textContent = store.inPlace
+      ? 'This Mixer reads its store in place: everything in it is installed as it is, and nothing is installed or uninstalled.'
+      : 'What Mixer starts with is still being installed.';
+    const installed = store.blockTypes.filter((one) => one.installed !== null);
+    const other = store.blockTypes.filter((one) => one.installed === null);
+    $('installed-box').hidden = installed.length === 0;
+    $('other-box').hidden = other.length === 0;
+    $('empty').hidden = store.blockTypes.length > 0;
+    $('installed').replaceChildren(...installed.map(row));
+    $('other').replaceChildren(...other.map(row));
+  }
+
+  /** A block type's row: its icon, name, and key; its version, and the store's; why it's as it is; and what may be done. */
+  function row(one) {
+    const item = document.createElement('li');
+    const icon = Object.assign(document.createElement('span'), { className: 'icon', textContent: one.icon });
+    icon.setAttribute('aria-hidden', 'true');
+    const about = Object.assign(document.createElement('div'), { className: 'about' });
+    const title = document.createElement('div');
+    title.append(Object.assign(document.createElement('span'), { className: 'name', textContent: one.name }), Object.assign(document.createElement('span'), { className: 'key', textContent: one.key }));
+    const line = document.createElement('div');
+    line.className = 'line';
+    const versions = [];
+    if (one.installed !== null) versions.push(`Version ${one.installed}`);
+    if (one.store !== null && one.store !== one.installed) versions.push(one.installed === null ? `Version ${one.store}` : `the store's ${one.store}`);
+    if (one.store === null) versions.push('no longer in the store');
+    if (one.fork) versions.push('yours in its place (a fork)');
+    line.textContent = versions.join(' · ');
+    about.append(title, line);
+    if (one.why) about.append(Object.assign(document.createElement('div'), { className: 'why', textContent: one.why }));
+    item.append(icon, about);
+    if (!store.inPlace) {
+      const installing = one.installed === null;
+      const act = document.createElement('button');
+      act.className = 'act';
+      act.disabled = busy !== null || (installing && one.store === null);
+      act.textContent = busy === one.id ? (installing ? 'Installing…' : 'Uninstalling…') : installing ? 'Install' : 'Uninstall';
+      act.setAttribute('aria-label', `${installing ? 'Install' : 'Uninstall'} ${one.name}`);
+      act.addEventListener('click', () => void ask(one.id, installing ? 'POST' : 'DELETE', `/api/store/${encodeURIComponent(one.id)}`));
+      item.append(act);
+    }
+    return item;
+  }
+</script>
+</body>
+</html>

@@ -4,5 +4,15 @@
   "icon": "🗂️",
   "key": "collection",
   "api": 1,
-  "version": 1
+  "version": 2,
+  "options": {
+    "types": { "many": true },
+    "where": { "many": true },
+    "scope": { "of": { "everywhere": "Everywhere", "mix": "Its mix, all the way down" } },
+    "layout": { "of": { "tiles": "Tiles", "rows": "Rows", "board": "Board" } },
+    "columns": { "many": true },
+    "sort": {},
+    "group": {},
+    "fixed": { "many": true }
+  }
 }

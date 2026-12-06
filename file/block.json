@@ -4,7 +4,7 @@
   "icon": "📄",
   "key": "file",
   "api": 2,
-  "version": 2,
+  "version": 3,
   "names": true,
   "options": {
     "holds": { "of": { "text": "Text", "pdf": "PDFs", "image": "Pictures", "audio": "Audio", "video": "Video", "other": "Other files" }, "many": true }
