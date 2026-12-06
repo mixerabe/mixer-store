@@ -27,9 +27,9 @@ The viewer's settings, each in place of the type's (`layout`, `columns`, `sort`,
 
 ## Values
 
-A value is `name`, `type`, `mix`, `changed`, or `created`, every object's; or one of its blocks' values, by the block's key, then its name there: `properties.Status`, `file.count`. A property pointing at objects is their names.
+A value is `name`, `type`, `mix`, `changed`, or `created`, every object's; or one of its blocks' values, by the block's key, then its name there: `properties.Status`, `properties.Due`. A property pointing at objects is their names.
 
-A filter is a value, an op, and what it's compared with: `properties.Status != Ready`, `file.count > 0`, `properties.Due < 2026-12-31`, `properties.Tags contains work`, `properties.Owner exists`. Its op is one of `=`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, and `exists` and `missing`, which take nothing after; a value alone is `exists`. Values are compared as numbers when both are, else as text, in any case (dates, written `2026-12-05`, in order). A list meets a filter when any of it does. An object with no value at that path never equals anything, and is unequal to everything.
+A filter is a value, an op, and what it's compared with: `properties.Status != Ready`, `properties.Due < 2026-12-31`, `properties.Tags contains work`, `properties.Owner exists`. Its op is one of `=`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, and `exists` and `missing`, which take nothing after; a value alone is `exists`. Values are compared as numbers when both are, else as text, in any case (dates, written `2026-12-05`, in order). A list meets a filter when any of it does. An object with no value at that path never equals anything, and is unequal to everything.
 
 ## How it looks
 

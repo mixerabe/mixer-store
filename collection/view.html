@@ -284,7 +284,7 @@
 
   /**
    * An object's value at a path: `name`, `type`, `mix`, `changed`, or `created`, of every object; or a block's value by
-   * its key, then a name in it (`properties.Status`, `file.count`). A property pointing at objects is their names.
+   * its key, then a name in it (`properties.Status`, `properties.Due`). A property pointing at objects is their names.
    */
   function valueAt(object, path) {
     const lower = path.toLowerCase();
@@ -351,7 +351,7 @@
     });
   }
 
-  /** A filter as it's shown: its value by its label (`Status != Done`, `File count > 0`, `Owner exists`). */
+  /** A filter as it's shown: its value by its label (`Status != Done`, `Due < 2026-12-31`, `Owner exists`). */
   function saidOf(text) {
     const filter = parse(text);
     return [label(filter.path), filter.op, filter.value].filter((part) => part !== '').join(' ');
@@ -635,7 +635,7 @@
       line.append(field, add);
       const hint = document.createElement('p');
       hint.className = 'hint';
-      hint.textContent = 'A value (name, type, mix, changed, created, or a block’s, as properties.Status or file.count), then =, !=, <, <=, >, >=, contains, exists, or missing, then what it’s compared with.';
+      hint.textContent = 'A value (name, type, mix, changed, created, or a block’s, as properties.Status), then =, !=, <, <=, >, >=, contains, exists, or missing, then what it’s compared with.';
       parts.push(line, hint);
     } else {
       const paths = pathsIn(found ?? []).filter((path) => path !== 'name');

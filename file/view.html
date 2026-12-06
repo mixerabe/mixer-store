@@ -129,10 +129,10 @@
     const listed = Array.isArray(data?.files) ? data.files : data?.file ? [data.file] : [];
     return listed.map((one) => one?.$file).filter((name) => typeof name === 'string');
   }
-  /** Its data holding these files, in this order, as it's kept now (`files`), with its value: how many it holds. */
+  /** Its data holding these files, in this order, as it's kept now (`files`). */
   function holding(names) {
-    const { file, files, value, ...rest } = seen?.data ?? {};
-    return { ...rest, files: names.map((name) => ({ $file: name })), value: { count: names.length } };
+    const { file, files, ...rest } = seen?.data ?? {};
+    return { ...rest, files: names.map((name) => ({ $file: name })) };
   }
   /** The files it holds, as they are (each its name, type, size, address, and a small text file's text), in order. */
   const held = () => namesOf(seen?.data).map((name) => seen.files?.[name]).filter(Boolean);
