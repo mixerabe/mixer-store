@@ -1,0 +1,77 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  /* Its object small: its name, then a video's first frame, filling the rest, how long it is on it; audio's icon, and how long it is. */
+  body { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; height: 100vh; margin: 0; padding: 10px 12px; overflow: hidden; font-size: 12px; line-height: 16px; cursor: default; -webkit-user-select: none; user-select: none; }
+  #name { flex: none; display: -webkit-box; margin: 0; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  #frame { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; background: #000; border-radius: 6px; }
+  #frame.audio { display: flex; align-items: center; justify-content: center; background: var(--mixer-fill); font-size: 30px; }
+  #frame video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  #length { position: absolute; right: 5px; bottom: 5px; padding: 1px 5px; font-size: 11px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .6); border-radius: 4px; font-variant-numeric: tabular-nums; }
+  #frame.audio #length { color: inherit; background: none; }
+  /* As tall as a line (a row's card): its name alone, on one line, in the middle. */
+  @media (max-height: 64px) {
+    body { justify-content: center; padding: 0 10px; }
+    #name { display: block; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+    #frame { display: none !important; }
+  }
+</style>
+</head>
+<body>
+<p id="name"></p>
+<div id="frame" hidden><span id="length" hidden></span></div>
+<script>
+  // A Media's card, drawn small where its object is its center (a clip in a Collection, pinned to a desktop): its
+  // object's name, then a video's first frame, filling the rest, or audio's icon, with how long it is. It takes no
+  // clicks: what holds it opens it.
+  const name = document.getElementById('name');
+  const frame = document.getElementById('frame');
+  const length = document.getElementById('length');
+  let drawn = null;
+
+  /** A time, as a player says it: 0:07, 3:41, 1:02:09. */
+  function timeOf(seconds) {
+    const whole = Math.round(seconds);
+    const [h, m, s] = [Math.floor(whole / 3600), Math.floor((whole % 3600) / 60), whole % 60];
+    const ss = String(s).padStart(2, '0');
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  }
+
+  mixer.onChange((seen) => {
+    const called = seen.object.name || 'Untitled';
+    if (name.textContent !== called) name.textContent = called;
+    const file = seen.files?.[seen.data?.file?.$file ?? ''];
+    frame.hidden = !file;
+    const sign = file ? JSON.stringify([file.url, file.changed]) : null;
+    if (sign === drawn) return;
+    drawn = sign;
+    for (const one of [...frame.childNodes]) if (one !== length) one.remove();
+    length.hidden = true;
+    if (!file) return;
+    const audio = /^audio\//.test(file.type) || /\.(mp3|m4a|aac|wav|aiff?|flac|ogg|oga|opus|weba)$/i.test(file.name);
+    frame.className = audio ? 'audio' : 'video';
+    const media = document.createElement(audio ? 'audio' : 'video');
+    media.preload = 'metadata';
+    media.muted = true;
+    media.addEventListener('loadedmetadata', () => {
+      if (!Number.isFinite(media.duration)) return;
+      length.textContent = timeOf(media.duration);
+      length.hidden = false;
+    }, { once: true });
+    if (audio) {
+      frame.prepend(document.createTextNode('🎵'));
+      media.hidden = true;
+      frame.append(media);
+      media.src = file.url;
+    } else {
+      media.playsInline = true;
+      frame.prepend(media);
+      // Its first frame, drawn: a little in, as a frame at its very start is often black.
+      media.src = `${file.url}#t=0.1`;
+    }
+  });
+</script>
+</body>
+</html>

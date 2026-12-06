@@ -1,0 +1,411 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body { box-sizing: border-box; height: 100vh; overflow: hidden; font-size: 13px; }
+  button { flex: none; font: inherit; color: inherit; padding: 5px 11px; background: var(--mixer-fill); border: 0; border-radius: 7px; cursor: pointer; }
+  button:hover { background: color-mix(in srgb, var(--mixer-ink) 18%, transparent); }
+  button:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: 1px; }
+  #state { flex: none; margin: 8px 12px 0; color: #c62828; overflow-wrap: anywhere; }
+
+  /* Big (its object's center, or its own window): the player, filling it, then what's said of it and what's done to it. */
+  body.big { display: flex; flex-direction: column; }
+  #stage { flex: 1 1 auto; display: flex; min-height: 0; }
+  #stage.video { background: #000; }
+  #stage video { flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; outline: none; }
+  #stage.audio { flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
+  #stage.audio .icon { font-size: 64px; line-height: 1; }
+  #stage.audio .title { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 600; }
+  #stage.audio audio { width: min(560px, 100%); }
+  #stage .unplayable { margin: auto; padding: 24px; text-align: center; opacity: .75; }
+  #stage.video .unplayable { color: #fff; }
+  #foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 30px; padding: 7px 10px calc(7px + var(--mixer-bar, 0px)); border-top: 1px solid var(--mixer-line); }
+  #foot .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+  #foot .facts { flex: none; margin-right: 4px; opacity: .68; font-variant-numeric: tabular-nums; }
+  #foot button { padding: 4px 10px; }
+  /* Holding none: where a video or audio is dropped, or chosen. */
+  #empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; margin: 12px 12px calc(12px + var(--mixer-bar, 0px)); padding: 24px; text-align: center; border: 2px dashed var(--mixer-line); border-radius: 12px; }
+  #empty .ask { margin: 0; font-size: 14px; opacity: .7; }
+  body.dropping #empty, body.dropping #mini { background: var(--mixer-fill); }
+  body.big.dropping #stage { outline: 3px solid color-mix(in srgb, var(--mixer-ink) 35%, transparent); outline-offset: -3px; }
+
+  /* Small (a region of its object): a player of its own: the video itself, small, or audio's icon, played and paused
+     where it is; its name, opening it big; how far in it is, and a line to go elsewhere in it. */
+  body:not(.big) { display: flex; align-items: center; padding: 0 4px; }
+  #mini { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 8px; border-radius: 10px; }
+  #mini:hover { background: var(--mixer-fill); }
+  #play { position: relative; --side: max(28px, min(56px, calc(100vh - 16px))); width: calc(var(--side) * 16 / 9); height: var(--side); padding: 0; overflow: hidden; background: var(--mixer-fill); border-radius: 8px; }
+  #play.audio { width: var(--side); }
+  #play video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  #play .icon { font-size: 22px; line-height: var(--side); }
+  #play .glyph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+  #play.audio .glyph { position: static; display: none; }
+  #play.audio:hover .icon, #play.audio.playing .icon { display: none; }
+  #play.audio:hover .glyph, #play.audio.playing .glyph { display: flex; height: 100%; color: inherit; text-shadow: none; }
+  #play:not(.playing):not(:hover) .glyph { opacity: .9; }
+  #play.video.playing:not(:hover) .glyph { opacity: 0; }
+  #mini .words { flex: 1 1 auto; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  #mini .name { align-self: flex-start; max-width: 100%; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; text-align: left; background: none; border-radius: 4px; }
+  #mini .name:hover { text-decoration: underline; background: none; }
+  #mini .line { display: flex; align-items: center; gap: 8px; }
+  #mini .time { flex: none; opacity: .68; font-variant-numeric: tabular-nums; }
+  #seek { flex: 1 1 auto; min-width: 40px; height: 4px; margin: 0; accent-color: var(--mixer-ink); cursor: pointer; }
+  #add-small { width: 100%; min-height: 56px; opacity: .7; background: none; border-radius: 10px; }
+  #add-small:hover { background: var(--mixer-fill); }
+</style>
+</head>
+<body>
+<p id="state" role="status" hidden></p>
+<div id="stage" hidden></div>
+<div id="foot" hidden>
+  <span class="name"></span><span class="facts"></span>
+  <button id="replace" title="Put another in its place">Replace…</button>
+  <button id="download">Download</button>
+  <button id="remove" title="Take it out of here">Remove</button>
+</div>
+<div id="empty" hidden>
+  <p class="ask"></p>
+  <button id="choose">Choose…</button>
+</div>
+<div id="mini" hidden>
+  <button id="play" aria-label="Play"><span class="glyph" aria-hidden="true">▶︎</span></button>
+  <div class="words">
+    <button class="name"></button>
+    <div class="line"><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Where it is"><span class="time"></span></div>
+  </div>
+</div>
+<button id="add-small" hidden></button>
+<input id="picker" type="file" hidden>
+<script>
+  // Media: the one video or audio its object holds through it (its data's `file`, in its block's folder, where Claude
+  // reads and changes it too), of the kinds its object's type has it hold (its option `holds`), and its player. Big (its
+  // object's center, or its own window), it's the player, filling it: a video on black, audio as its icon, its name,
+  // and the browser's own controls; under it, its name, how long it is, its size, and Replace…, Download, and Remove.
+  // Small (a region of its object), it's a player of its own: the video small, or audio's icon, played and paused where
+  // it is, how far in, and a line to go elsewhere in it; its name opens it big, in a window of its own. Where it was
+  // left is remembered while the page is open (`mixer.remember`). One dropped on it, or chosen, is put in it, in place
+  // of what it held; and its object, Untitled, with it at its center, is named after it.
+  const state = document.getElementById('state');
+  const stage = document.getElementById('stage');
+  const foot = document.getElementById('foot');
+  const empty = document.getElementById('empty');
+  const mini = document.getElementById('mini');
+  const play = document.getElementById('play');
+  const seek = document.getElementById('seek');
+  const addSmall = document.getElementById('add-small');
+  const picker = document.getElementById('picker');
+  const removeButton = document.getElementById('remove');
+  const replaceButton = document.getElementById('replace');
+
+  /** Its block as last seen, and how many times it's been seen. */
+  let seen = null;
+  let seens = 0;
+  /** The kinds it holds, as its object's type says (`holds`): video, audio, or both. */
+  let holds = ['video', 'audio'];
+  /** The media element playing it, and what it was drawn for (its file's name, when it changed, and where). */
+  let media = null;
+  let drawn = null;
+  /** Whether a file being put in it is on its way. */
+  let adding = false;
+  /** Where it was left, while the page was open: `{ file, at }`. */
+  let left = mixer.remembered && typeof mixer.remembered.file === 'string' ? mixer.remembered : null;
+
+  /** Says, above it all, what went wrong; or, with nothing, says nothing. */
+  function problem(error, what = '') {
+    if (error === null) return void (state.hidden = true);
+    const why = error instanceof Error ? error.message : String(error);
+    state.textContent = what ? `${what}: ${why}` : why;
+    state.hidden = false;
+  }
+
+  /** What a file is, video, audio, or neither: by its media type, or its name's extension. */
+  function kindOf(file) {
+    const type = String(file?.type ?? '').toLowerCase();
+    if (type.startsWith('video/')) return 'video';
+    if (type.startsWith('audio/')) return 'audio';
+    const extension = /\.([a-z0-9]+)$/i.exec(file?.name ?? '')?.[1].toLowerCase() ?? '';
+    if (['mp4', 'm4v', 'mov', 'webm', 'ogv'].includes(extension)) return 'video';
+    if (['mp3', 'm4a', 'aac', 'wav', 'aif', 'aiff', 'flac', 'ogg', 'oga', 'opus', 'weba'].includes(extension)) return 'audio';
+    return 'other';
+  }
+  /** What it holds, said: video and audio. */
+  const holdsSaid = () => (holds.length > 1 ? 'a video or audio' : holds[0] === 'video' ? 'a video' : 'audio');
+
+  /** The name of the file its data holds, or null. */
+  const nameOf = (data) => (typeof data?.file?.$file === 'string' ? data.file.$file : null);
+  /** The file it holds, as it is (its name, type, size, address), or null. */
+  const held = () => seen?.files?.[nameOf(seen?.data) ?? ''] ?? null;
+  /** Whether it's drawn big: its object's center, or its own window. */
+  const big = () => seen?.where === 'center' || seen?.where === 'window';
+
+  /** A size, as the Finder says it: bytes, KB, MB, GB. */
+  function sizeOf(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '';
+    if (bytes < 1000) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let value = bytes / 1000;
+    let unit = 0;
+    while (value >= 999.5 && unit < units.length - 1) (value /= 1000), unit++;
+    return `${value < 9.95 ? value.toFixed(1).replace(/\.0$/, '') : Math.round(value)} ${units[unit]}`;
+  }
+  /** A time, as a player says it: 0:07, 3:41, 1:02:09. */
+  function timeOf(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '–:––';
+    const whole = Math.floor(seconds);
+    const [h, m, s] = [Math.floor(whole / 3600), Math.floor((whole % 3600) / 60), whole % 60];
+    const ss = String(s).padStart(2, '0');
+    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  }
+
+  /** What's waiting for its block to be seen as it says: its test, and what lets it go on. */
+  const waiting = new Set();
+  /** Waits till its block's seen as `test` says (given it as seen), or `most` milliseconds pass. */
+  function seenSo(test, most) {
+    return new Promise((resolve) => {
+      if (seen && test(seen)) return resolve();
+      const one = { test, go: () => (clearTimeout(late), waiting.delete(one), resolve()) };
+      const late = setTimeout(one.go, most);
+      waiting.add(one);
+    });
+  }
+
+  mixer.onChange((now) => {
+    seen = now;
+    seens += 1;
+    holds = Array.isArray(now.options?.holds) && now.options.holds.length > 0 ? now.options.holds : ['video', 'audio'];
+    for (const one of [...waiting]) if (one.test(now)) one.go();
+    picker.accept = holds.map((one) => `${one}/*`).join(',');
+    document.body.classList.toggle('big', big());
+    draw();
+  });
+
+  /** Draws it as it's seen: the player, big or small, or, holding nothing, a way to put something in it. */
+  function draw() {
+    const file = held();
+    const isBig = big();
+    stage.hidden = foot.hidden = !isBig || !file;
+    empty.hidden = !isBig || Boolean(file);
+    mini.hidden = isBig || !file;
+    addSmall.hidden = isBig || Boolean(file);
+    if (!file) {
+      unmount();
+      if (isBig) empty.querySelector('.ask').textContent = `Drop ${holdsSaid()} here`;
+      else (addSmall.textContent = `Add ${holdsSaid()}…`), (addSmall.title = `Add ${holdsSaid()}, or drop it here`);
+      return;
+    }
+    const sign = JSON.stringify([file.name, file.changed, isBig]);
+    if (drawn !== sign) {
+      drawn = sign;
+      mount(file, isBig);
+    }
+    say(file);
+  }
+
+  /** Lets go of the player drawn, if any: stopped, so nothing plays unseen. */
+  function unmount() {
+    drawn = null;
+    if (media) media.pause(), media.removeAttribute('src'), media.load();
+    media = null;
+    stage.replaceChildren();
+    for (const one of play.querySelectorAll('video, audio, .icon')) one.remove();
+  }
+
+  /** Draws the player of a file: big, filling the stage, with the browser's own controls; small, in its play button. */
+  function mount(file, isBig) {
+    unmount();
+    drawn = JSON.stringify([file.name, file.changed, isBig]);
+    const kind = kindOf(file) === 'audio' ? 'audio' : 'video';
+    media = document.createElement(kind);
+    media.preload = 'metadata';
+    media.setAttribute('aria-label', file.name);
+    if (kind === 'video') media.playsInline = true;
+    // Back where it was left, while the page was open.
+    media.addEventListener('loadedmetadata', () => {
+      if (left?.file === file.name && Number.isFinite(left.at) && left.at < media.duration - 0.5) media.currentTime = left.at;
+      say(file);
+    }, { once: true });
+    media.addEventListener('error', () => unplayable(file, kind), { once: true });
+    for (const event of ['play', 'pause', 'ended', 'timeupdate', 'durationchange']) media.addEventListener(event, () => say(file));
+    media.addEventListener('pause', () => keep(file));
+    media.addEventListener('ended', () => keep(file, 0));
+    media.src = file.url;
+    if (isBig) {
+      media.controls = true;
+      stage.className = kind;
+      if (kind === 'audio') {
+        const icon = document.createElement('div');
+        icon.className = 'icon';
+        icon.textContent = '🎵';
+        icon.setAttribute('aria-hidden', 'true');
+        const title = document.createElement('div');
+        title.className = 'title';
+        title.textContent = file.name.replace(/\.[^.]+$/, '') || file.name;
+        stage.replaceChildren(icon, title, media);
+      } else stage.replaceChildren(media);
+    } else {
+      play.className = kind;
+      if (kind === 'audio') {
+        const icon = document.createElement('span');
+        icon.className = 'icon';
+        icon.textContent = '🎵';
+        icon.setAttribute('aria-hidden', 'true');
+        play.prepend(icon);
+        play.append(media);
+        media.hidden = true;
+      } else play.prepend(media);
+    }
+  }
+
+  /** One the browser can't play: its name, and a way to download it. */
+  function unplayable(file, kind) {
+    const words = document.createElement('div');
+    words.className = 'unplayable';
+    words.textContent = `${file.name} can’t be played here.`;
+    if (big()) stage.className = kind, stage.replaceChildren(words);
+    else problem(`${file.name} can’t be played here`);
+  }
+
+  /** Remembers where it was left (`at`, or where it is), while the page is open. */
+  function keep(file, at = media?.currentTime ?? 0) {
+    left = { file: file.name, at };
+    mixer.remember(left);
+  }
+
+  /** Says what's said of it: its name, how long it is, how far in, and its size; and whether it plays. */
+  function say(file) {
+    const length = media?.duration;
+    const at = media?.currentTime ?? 0;
+    const playing = Boolean(media && !media.paused && !media.ended);
+    if (big()) {
+      foot.querySelector('.name').textContent = file.name;
+      foot.querySelector('.name').title = `${file.name}, in ${seen.folder}`;
+      foot.querySelector('.facts').textContent = [Number.isFinite(length) ? timeOf(length) : '', sizeOf(file.size)].filter(Boolean).join(' · ');
+      removeButton.disabled = replaceButton.disabled = adding;
+      return;
+    }
+    mini.querySelector('.name').textContent = file.name.replace(/\.[^.]+$/, '') || file.name;
+    mini.querySelector('.name').title = `Open ${file.name}`;
+    mini.querySelector('.time').textContent = Number.isFinite(length) ? `${timeOf(at)} / ${timeOf(length)}` : timeOf(at);
+    if (!seeking) seek.value = Number.isFinite(length) && length > 0 ? String(Math.round((at / length) * 1000)) : '0';
+    play.classList.toggle('playing', playing);
+    play.querySelector('.glyph').textContent = playing ? '❚❚' : '▶︎';
+    play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  }
+
+  /** Plays it, or pauses it. */
+  function toggle() {
+    if (!media) return;
+    if (media.paused || media.ended) void media.play().catch((error) => problem(error, 'Couldn’t play it'));
+    else media.pause();
+  }
+  play.addEventListener('click', toggle);
+  mini.querySelector('.name').addEventListener('click', () => mixer.open(seen.id));
+  let seeking = false;
+  seek.addEventListener('input', () => {
+    seeking = true;
+    if (media && Number.isFinite(media.duration)) media.currentTime = (Number(seek.value) / 1000) * media.duration;
+  });
+  seek.addEventListener('change', () => (seeking = false));
+
+  // Big, Space plays and pauses it, and ← and → go 5 seconds back and on, unless the player has the keyboard (its own
+  // controls take them), or a field does.
+  addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || !big() || !media || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (document.activeElement?.closest?.('input, textarea, select, button, audio, video, [contenteditable]')) return;
+    if (event.key === ' ') return event.preventDefault(), toggle();
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const to = media.currentTime + (event.key === 'ArrowLeft' ? -5 : 5);
+    media.currentTime = Math.max(0, Number.isFinite(media.duration) ? Math.min(media.duration, to) : to);
+  });
+
+  /** Downloads it, where the browser saves what's downloaded. */
+  document.getElementById('download').addEventListener('click', () => {
+    const name = nameOf(seen?.data);
+    if (name) void mixer.download({ $file: name }).catch((error) => problem(error, 'Couldn’t download it'));
+  });
+
+  // Changing what it holds: from it as it was last seen, and, refused for its having changed since (elsewhere, an
+  // agent's), once again from it as it is then; the file it held, if another's put in its place, deleted with it.
+  async function write(name) {
+    for (let again = false; ; again = true) {
+      const at = seens;
+      const { file, ...rest } = seen.data ?? {};
+      const was = nameOf(seen.data);
+      const gone = was !== null && was !== name ? { [was]: null } : null;
+      try {
+        await mixer.set(name === null ? rest : { ...rest, file: { $file: name } }, gone ? { files: gone } : {});
+        return;
+      } catch (error) {
+        if (again) throw error;
+        await seenSo(() => seens > at, 1000);
+      }
+    }
+  }
+
+  /**
+   * Puts a file in it (dropped, or chosen), in place of what it held, which is deleted: sent, then named in its data.
+   * One it doesn't hold is refused, saying so, never sent. Its object, Untitled, with it at its center, is named after it.
+   */
+  async function put(list) {
+    if (adding || list.length === 0) return;
+    const one = list[0];
+    const kind = kindOf(one);
+    if (!holds.includes(kind)) return problem(`It plays ${holds.length > 1 ? 'video and audio' : holds[0]} alone, and ${one.name} is ${kind === 'other' ? 'neither' : kind}`, 'Couldn’t put it in');
+    problem(list.length > 1 ? `It plays one at a time: ${one.name} is put in, and the rest left out` : null);
+    adding = true;
+    try {
+      const sent = await mixer.upload(one);
+      await write(sent.$file);
+      await seenSo((now) => nameOf(now.data) === sent.$file, 2000);
+      if (seen.place === 'center' && ['Untitled', ''].includes(seen.object.name)) {
+        await mixer.rename(seen.object.id, sent.name.replace(/\.[^.]+$/, '') || sent.name, { was: seen.object.name }).catch(() => {});
+      }
+    } catch (error) {
+      problem(error, `Couldn’t put ${one.name} in`);
+    } finally {
+      adding = false;
+      if (seen) draw();
+    }
+  }
+  /** Takes it out, deleted for good, as anything taken out of a block is. */
+  removeButton.addEventListener('click', async () => {
+    const name = nameOf(seen?.data);
+    if (!name) return;
+    try {
+      unmount();
+      await write(null);
+    } catch (error) {
+      problem(error, `Couldn’t remove ${name}`);
+      if (seen) draw();
+    }
+  });
+  for (const id of ['replace', 'choose', 'add-small']) document.getElementById(id).addEventListener('click', () => picker.click());
+  picker.addEventListener('change', () => {
+    const list = [...(picker.files ?? [])];
+    picker.value = '';
+    void put(list);
+  });
+
+  // A file dropped anywhere on it is put in it; never opened by the browser in Mixer's place.
+  const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+  addEventListener('dragover', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = adding ? 'none' : 'copy';
+    document.body.classList.toggle('dropping', !adding);
+  });
+  addEventListener('dragleave', (event) => {
+    if (event.relatedTarget === null) document.body.classList.remove('dropping');
+  });
+  addEventListener('drop', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    document.body.classList.remove('dropping');
+    void put([...(event.dataTransfer.files ?? [])]);
+  });
+</script>
+</body>
+</html>

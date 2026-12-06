@@ -1,0 +1,13 @@
+{
+  "id": "7e33b00d-fca4-4a0a-9aec-b9ab798fc24f",
+  "name": "Media",
+  "icon": "🎬",
+  "key": "media",
+  "api": 3,
+  "version": 1,
+  "names": true,
+  "takes": ["files"],
+  "options": {
+    "holds": { "of": { "video": "Video", "audio": "Audio" }, "many": true }
+  }
+}
