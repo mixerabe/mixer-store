@@ -4,7 +4,7 @@
   "icon": "🗂️",
   "key": "collection",
   "api": 1,
-  "version": 3,
+  "version": 4,
   "options": {
     "types": { "many": true },
     "where": { "many": true },

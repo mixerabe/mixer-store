@@ -3,9 +3,10 @@
   "name": "File",
   "icon": "📄",
   "key": "file",
-  "api": 2,
-  "version": 4,
+  "api": 3,
+  "version": 5,
   "names": true,
+  "takes": ["files"],
   "options": {
     "holds": { "of": { "text": "Text", "pdf": "PDFs", "image": "Pictures", "audio": "Audio", "video": "Video", "other": "Other files" }, "many": true }
   }

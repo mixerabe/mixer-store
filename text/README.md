@@ -7,6 +7,7 @@ It's one column. With no text, it's a page to write on, given the keyboard as it
 Its code (`actions.js`):
 
 - `check` refuses anything but its text: data saying more than its `file`, or a file that isn't Markdown or plain text.
+- `take` makes its block of text captured into the Inbox (`"takes": ["text"]`), as an object is made of it: the text is its file, named as its view names one it first keeps, after its title, and its object is named after that title.
 - `fileChanged` reads what its text mentions (`[words](mixer://<id>)`, `<mixer://<id>>`, or an address written out), and links its object to each, under Mentioned in, or under the field a line says first (`Evidence:: …`), or its front matter's name. A mix is never mentioned: its address is no link, and the page draws it as its words, opening nothing.
 
 It names its object (`"names": true`): while the object is Untitled, after the first line written on its page. So an object made with a Text at its center opens to its page, never to its name.

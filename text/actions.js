@@ -19,6 +19,41 @@ export function check(data, { files }) {
   if (mime !== 'text/markdown' && mime !== 'text/plain') throw new Error(`It holds text alone, and ${name} isn't text`);
 }
 
+/**
+ * Makes its block of what's captured into the Inbox (`text`): its text, as its file, named after its title, as its view
+ * names a file it first keeps (`Call the bank.md`), its object named after it too.
+ */
+export function take({ text }) {
+  const title = titleOf(String(text ?? ''));
+  const name = `${title.replace(/[/\\]/g, '-').replace(/^\.+/, '').trim().slice(0, 190) || 'Untitled'}.md`;
+  return { data: { file: { $file: name } }, files: { [name]: text }, ...(title ? { name: title } : {}) };
+}
+
+const FENCE = /^\s*(```|~~~)/;
+const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const UNDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+/** Text without its comments (`%%…%%`, `<!-- … -->`), which aren't shown; code between backticks kept as it is. */
+const uncomment = (text) => text.replace(/(`+)[^`][\s\S]*?\1|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?-->/g, (found, ticks) => (ticks ? found : ''));
+
+/**
+ * The name a text gives, as its view gives it: its front matter's title, or its first line of words (not code, a rule,
+ * or a table's line), without Markdown's marks, at most 60 characters, cut between words; with no words, ''.
+ */
+export function titleOf(text) {
+  let lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const end = lines[0].trim() === '---' ? lines.indexOf('---', 1) : -1;
+  const titled = end > 0 && lines.slice(1, end).map((line) => /^title:\s*(.+)$/i.exec(line)?.[1]).find(Boolean);
+  if (end > 0) lines = titled ? [titled.replace(/^(["'])(.*)\1$/, '$2')] : lines.slice(end + 1);
+  let fenced = false;
+  const prose = uncomment(lines.filter((line) => (FENCE.test(line) ? ((fenced = !fenced), false) : !fenced)).join('\n')).split('\n');
+  const CALLOUT = /^\[![\w-]+\][+-]?\s*/;
+  const worded = (line) => line.trim() && !FENCE.test(line) && !RULE.test(line) && !UNDER.test(line) && line.replace(/^\s*>\s*/, '').replace(CALLOUT, '').trim();
+  const first = prose.find(worded) ?? lines.find(worded) ?? '';
+  let words = first.replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)?/, '').replace(CALLOUT, '').replace(/\[\^[^\]\s]+\]/g, '').replace(/[*_`~#]/g, '').replace(/\s+/g, ' ').trim();
+  if (words.length > 60) words = words.slice(0, 61).replace(/\s+\S*$/, '') || words.slice(0, 60);
+  return words.replace(/[.\s]+$/, '');
+}
+
 /** An object mentioned: its address, written in a link or out. */
 const MENTION = /mixer:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 

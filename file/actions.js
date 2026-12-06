@@ -33,6 +33,15 @@ export function namesOf(data) {
 }
 
 /**
+ * Makes its block of what's captured into the Inbox (`files`): it holds them, in their order, its object named after the
+ * first, as one put in it names it.
+ */
+export function take({ files }) {
+  const first = files[0].name;
+  return { data: { files: files.map((one) => ({ $file: one.name })) }, name: first.replace(/\.[^.]+$/, '') || first };
+}
+
+/**
  * Whether it may hold what it's to: the files its data names, each of a kind its object's type has it hold (`holds`),
  * or none. One it may not, it refuses, saying why, and the engine writes nothing of it.
  */

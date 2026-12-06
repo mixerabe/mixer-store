@@ -1,6 +1,6 @@
 # Collection
 
-A view of objects, its block by the key `collection`, at `<the object's id>/collection`: what it shows is a query (its types, its filters, and where it looks), and how it shows them is its layout (rows, tiles, or a board), its columns, its order, and its grouping. A Library is one showing everything; an Inbox, one showing Captures not yet Ready. Each object opens at a click, or at Enter once Tab or ↓ reaches it. Its own object is never among them, and those in the Trash aren't found.
+A view of objects, its block by the key `collection`, at `<the object's id>/collection`: what it shows is a query (its types, its filters, and where it looks), and how it shows them is its layout (rows, tiles, or a board), its columns, its order, and its grouping. One may show everything of a mix; another, the Tasks not yet Done. Each object opens at a click, or at Enter once Tab or ↓ reaches it. Its own object is never among them, and those in the Trash aren't found.
 
 **Three levels.** Its object's type gives it each setting as an option. The viewer changes it within them, kept in its data, unless the type fixes that setting. What's typed in its search is the viewer's alone, never kept.
 
