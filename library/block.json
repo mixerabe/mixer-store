@@ -1,0 +1,11 @@
+{
+  "id": "41b230a7-1a9a-408f-a848-91f432277d7e",
+  "name": "Library",
+  "icon": "📚",
+  "key": "library",
+  "api": 7,
+  "version": 1,
+  "description": "Everything in the mix on screen, or everywhere: by type, or the latest changed first.",
+  "center": false,
+  "alone": true
+}

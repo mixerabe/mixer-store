@@ -1,0 +1,207 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { height: 100%; }
+  body { box-sizing: border-box; margin: 0; display: flex; flex-direction: column; overflow: hidden; font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  button:focus-visible { outline: 2px solid rgba(0, 113, 227, .7); outline-offset: 1px; }
+
+  /* How many drafts; Sort with the first agent, and New. */
+  .top { flex: none; display: flex; align-items: center; gap: 8px 12px; padding: 12px 16px; border-bottom: 1px solid var(--mixer-line); }
+  .count { font-weight: 600; }
+  .spacer { flex: 1; }
+  .act { flex: none; padding: 4px 12px; font-weight: 500; white-space: nowrap; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 16%, transparent); }
+  .act:hover { background: var(--mixer-fill); }
+
+  /* The drafts, as rows, the latest changed first, each with its ⋯. */
+  .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 10px calc(12px + var(--mixer-bar, 0px)); }
+  .draft { position: relative; display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+  .row { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; text-align: left; border-radius: 6px; }
+  .row:hover, .row:focus-visible { background: var(--mixer-fill); outline: none; }
+  .row .icon { flex: none; width: 20px; text-align: center; }
+  .row .name { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+  .row .kind, .row .when { flex: none; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .55; }
+  .row .when { margin-left: auto; }
+  .more { flex: none; width: 30px; height: 28px; padding: 0; border-radius: 6px; opacity: .5; }
+  .draft:hover .more, .more:focus-visible, .more[aria-expanded="true"] { opacity: 1; }
+  .more:hover { background: var(--mixer-fill); }
+  .none { padding: 18px 8px; opacity: .6; }
+
+  /* A draft's menu, under its ⋯: Make into…, and Move to Trash. */
+  .menu { position: absolute; z-index: 1; top: 100%; right: 0; display: flex; flex-direction: column; min-width: 160px; padding: 4px; background: var(--mixer-background, Canvas); border-radius: 8px; box-shadow: 0 0 0 1px var(--mixer-line), 0 8px 24px rgba(0, 0, 0, .18); }
+  .menu button { padding: 5px 10px; text-align: left; border-radius: 5px; }
+  .menu button:hover, .menu button:focus-visible { background: var(--mixer-fill); outline: none; }
+  .menu hr { width: 100%; height: 1px; margin: 4px 0; background: var(--mixer-line); border: 0; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <span class="count"></span>
+    <span class="spacer"></span>
+    <button class="act" id="sort" hidden>Sort</button>
+    <button class="act" id="new" aria-haspopup="menu">New</button>
+  </div>
+  <div class="list" role="list"></div>
+<script>
+  // The Inbox: the drafts, what's not yet made into something, the latest changed first, each a row (its icon, name, the
+  // blocks it's laid out with, when it last changed) opening it as the window, its ⋯ filing it (Make into…, the shell's
+  // list, `changeType`) or moving it to the Trash. New is the shell's menu; Sort with the space's first agent starts a
+  // chat asking it to file what's clear and say why it left the rest, shown in the agent.
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+  const NEW_KEYS = MAC ? '⌘⇧I' : 'Ctrl+Shift+I';
+  /** What Sort asks the space's first agent. */
+  const SORT =
+    "Sort my Inbox: read each draft in it, and file each where it's clear what it is and where it goes (`change_type`, with its type, or a new type, and its mix). Leave any you're unsure of as drafts, and tell me why. Then say briefly what you filed, and where.";
+  const count = document.querySelector('.count');
+  const list = document.querySelector('.list');
+  const sort = document.getElementById('sort');
+  const fresh = document.getElementById('new');
+  fresh.title = `New (${NEW_KEYS})`;
+  /** The drafts, and each block type's icon by its key, as they're followed; the first agent, as it was read. */
+  let drafts = [];
+  let icons = new Map();
+  let first = null;
+  let shown = '';
+  let opened = null;
+
+  const el = (tag, className, text) => {
+    const made = document.createElement(tag);
+    if (className) made.className = className;
+    if (text !== undefined) made.textContent = text;
+    return made;
+  };
+
+  /** When something last changed: a moment ago, so many minutes or hours ago, yesterday, or its date. */
+  function since(at) {
+    const then = new Date(at);
+    const minutes = Math.round((Date.now() - then.getTime()) / 60_000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const today = new Date();
+    if (then.toDateString() === today.toDateString()) return minutes < 60 * 12 ? `${Math.round(minutes / 60)} h ago` : then.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (then.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  /** Closes a draft's menu, if one's open, its ⋯ given the keyboard back when it had it. */
+  function closeMenu(refocus = false) {
+    if (!opened) return;
+    const { menu, more } = opened;
+    opened = null;
+    menu.remove();
+    more.setAttribute('aria-expanded', 'false');
+    if (refocus) more.focus({ preventScroll: true });
+  }
+
+  function openMenu(one, more, keyboard) {
+    const was = opened?.more;
+    closeMenu();
+    if (was === more) return;
+    const menu = el('div', 'menu');
+    menu.setAttribute('role', 'menu');
+    const item = (label, act) => {
+      const made = el('button', '', label);
+      made.setAttribute('role', 'menuitem');
+      made.addEventListener('click', () => {
+        closeMenu();
+        act();
+      });
+      return made;
+    };
+    menu.append(
+      item('Make into…', () => void mixer.changeType(one.id, { at: more })),
+      el('hr'),
+      item('Move to Trash', () => void mixer.delete(one.id)),
+    );
+    menu.addEventListener('keydown', (key) => {
+      const items = [...menu.querySelectorAll('button')];
+      const at = items.indexOf(document.activeElement);
+      if (key.key === 'Escape') {
+        key.preventDefault();
+        key.stopPropagation();
+        closeMenu(true);
+      } else if (key.key === 'ArrowDown' || key.key === 'ArrowUp') {
+        key.preventDefault();
+        items[(at + (key.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+      }
+    });
+    more.after(menu);
+    more.setAttribute('aria-expanded', 'true');
+    opened = { menu, more };
+    if (keyboard) menu.querySelector('button')?.focus();
+  }
+
+  function draw() {
+    const ordered = [...drafts].sort((a, b) => b.changed.localeCompare(a.changed));
+    const sign = JSON.stringify([ordered.map((one) => [one.id, one.name, one.icon, one.changed, Object.keys(one.blocks)]), [...icons], first?.name]);
+    if (sign === shown) return;
+    shown = sign;
+    closeMenu();
+    count.textContent = ordered.length === 0 ? '' : ordered.length === 1 ? 'One draft' : `${ordered.length.toLocaleString('en-US')} drafts`;
+    sort.hidden = ordered.length === 0 || !first;
+    sort.textContent = `Sort with ${first?.name ?? 'Claude'}`;
+    const had = list.contains(document.activeElement) ? [...list.children].indexOf(document.activeElement.closest('.draft')) : -1;
+    const rows = ordered.map((one) => {
+      const draft = el('div', 'draft');
+      draft.setAttribute('role', 'listitem');
+      const opens = el('button', 'row');
+      opens.append(el('span', 'icon', one.icon), el('span', 'name', one.name));
+      const blocks = Object.keys(one.blocks).map((key) => icons.get(key)).filter(Boolean);
+      if (blocks.length > 1) opens.append(el('span', 'kind', blocks.join(' ')));
+      const when = el('span', 'when', since(one.changed));
+      when.title = new Date(one.changed).toLocaleString();
+      opens.append(when);
+      opens.title = one.name;
+      opens.addEventListener('click', () => mixer.open(one.id, { window: true }));
+      const more = el('button', 'more', '⋯');
+      more.setAttribute('aria-label', `More for ${one.name}`);
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', 'false');
+      more.addEventListener('click', (event) => openMenu(one, more, event.detail === 0));
+      draft.append(opens, more);
+      return draft;
+    });
+    if (rows.length === 0) rows.push(el('span', 'none', `Nothing’s here. Start anything with New (${NEW_KEYS}): it’s a draft, here, till it’s made into something.`));
+    list.replaceChildren(...rows);
+    // A row gone (filed, trashed), the keyboard goes to the one in its place.
+    if (had !== -1 && !list.contains(document.activeElement)) rows[Math.min(had, rows.length - 1)]?.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  /** Sorts the Inbox: a chat started with the space's first agent, asking it to, shown in the agent first, so what it says from the start is heard there. */
+  async function sortInbox() {
+    const agents = await mixer.agents.call('GET', '/agents');
+    const agent = agents[0];
+    const made = await mixer.agents.call('POST', '/chats', { ...(agent ? { agent: agent.id } : {}), text: SORT });
+    await mixer.agents.show(made.id);
+    await mixer.agents.call('POST', `/chats/${encodeURIComponent(made.id)}/messages`, { text: SORT, files: [] });
+  }
+
+  sort.addEventListener('click', () => void sortInbox());
+  fresh.addEventListener('click', () => mixer.new({ at: fresh }));
+  document.addEventListener('pointerdown', (event) => opened && !opened.menu.contains(event.target) && event.target !== opened.more && closeMenu());
+
+  mixer.types((now) => {
+    icons = new Map(now.blockTypes.map((one) => [one.key, one.icon]));
+    draw();
+  });
+  let focused = false;
+  mixer.find({ inbox: true, values: [] }, (now) => {
+    drafts = now;
+    draw();
+    // Opened, the first draft has the keyboard, or, none, New.
+    if (!focused) {
+      focused = true;
+      (list.querySelector('.row') ?? fresh).focus({ preventScroll: true });
+    }
+  });
+  void mixer.agents.call('GET', '/agents').then((agents) => {
+    first = agents[0] ?? null;
+    shown = '';
+    draw();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "id": "4eaf9a98-5a2e-437d-a7ce-1f19225aeafb",
+  "name": "Inbox",
+  "icon": "📥",
+  "key": "inbox",
+  "api": 7,
+  "version": 1,
+  "description": "The drafts, what's not yet made into something: the latest changed first, each filed from here.",
+  "center": false,
+  "alone": true,
+  "uses": ["agents"],
+  "badge": { "inbox": true }
+}

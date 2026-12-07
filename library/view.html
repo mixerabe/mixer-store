@@ -1,0 +1,226 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  html, body { height: 100%; }
+  body { box-sizing: border-box; margin: 0; display: flex; flex-direction: column; overflow: hidden; font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  button:focus-visible { outline: 2px solid rgba(0, 113, 227, .7); outline-offset: 1px; }
+
+  /* The field, where it looks, how it's ordered, and New type… and the Trash. */
+  .top { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-bottom: 1px solid var(--mixer-line); }
+  .field { flex: 1 1 220px; min-width: 0; padding: 6px 10px; font: inherit; font-size: 14px; color: inherit; background: var(--mixer-fill); border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--mixer-line); }
+  .field:focus { outline: none; box-shadow: inset 0 0 0 2px rgba(0, 113, 227, .7); }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .toggle { display: inline-flex; padding: 2px; background: var(--mixer-fill); border-radius: 8px; }
+  .toggle button { padding: 4px 10px; border-radius: 6px; }
+  .toggle button.chosen { font-weight: 600; background: color-mix(in srgb, var(--mixer-ink) 12%, transparent); }
+  .act { flex: none; padding: 4px 12px; font-weight: 500; white-space: nowrap; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 16%, transparent); }
+  .act:hover { background: var(--mixer-fill); }
+
+  /* Everything there, each a row, under its group's header: a type's builds it. */
+  .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 8px 10px calc(12px + var(--mixer-bar, 0px)); }
+  .group { display: block; padding: 12px 8px 4px; font-size: 11px; font-weight: 600; opacity: .55; }
+  .group.type { display: flex; align-items: baseline; gap: 6px; width: 100%; margin-top: 4px; padding: 10px 8px 4px; font-size: 11px; font-weight: 600; text-align: left; border-radius: 6px; opacity: 1; }
+  .group.type > .name { opacity: .75; }
+  .group.type > .count { opacity: .45; }
+  .group.type > .edit { margin-left: auto; color: var(--mixer-link, #0a84ff); opacity: 0; }
+  .group.type:hover > .edit, .group.type:focus-visible > .edit { opacity: 1; }
+  .group.type:hover { background: var(--mixer-fill); }
+  .row { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; text-align: left; border-radius: 6px; }
+  .row:hover, .row:focus-visible { background: var(--mixer-fill); outline: none; }
+  .row .icon { flex: none; width: 20px; text-align: center; }
+  .row .name { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+  .row .kind, .row .where { flex: none; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: .55; }
+  .none { padding: 18px 8px; opacity: .6; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <input class="field" type="search" placeholder="Filter by name or type" spellcheck="false" aria-label="Filter">
+    <div class="choices">
+      <span class="toggle" id="scope"><button data-value="here"></button><button data-value="all">Everywhere</button></span>
+      <span class="toggle" id="sort"><button data-value="type">Type</button><button data-value="recent">Recent</button></span>
+      <button class="act" id="new-type" aria-haspopup="menu">New type…</button>
+      <button class="act" id="trash" aria-haspopup="menu">Trash</button>
+    </div>
+  </div>
+  <div class="list" role="list"></div>
+<script>
+  // The Library: everything in the mix on screen (all the way down), or everywhere, by type (its mixes first, then,
+  // everywhere, the drafts, as Inbox, then every type, those nothing there is of too, each header building its type), or
+  // the latest changed first, what's typed filtering it by name or type. New type… and the Trash are the shell's menus,
+  // beside their buttons. A row opens what it is: an object over the window, a mix full screen.
+  const field = document.querySelector('.field');
+  const list = document.querySelector('.list');
+  const scopes = document.getElementById('scope');
+  const sorts = document.getElementById('sort');
+  const kept = mixer.remembered ?? {};
+  /** Where it looks, how it's ordered, and what's typed, kept while the page is open. */
+  const state = { scope: kept.scope === 'all' ? 'all' : 'here', sort: kept.sort === 'recent' ? 'recent' : 'type' };
+  field.value = typeof kept.text === 'string' ? kept.text : '';
+  /** The mix on screen, as it was told; every mix, every type, and what's found there, as they're followed. */
+  let here = null;
+  let mixes = [];
+  let types = { objectTypes: [], blockTypes: [] };
+  let found = [];
+  let stopFinding = null;
+  let finding = '';
+  let shown = '';
+
+  const el = (tag, className, text) => {
+    const made = document.createElement(tag);
+    if (className) made.className = className;
+    if (text !== undefined) made.textContent = text;
+    return made;
+  };
+  const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const byId = () => new Map(mixes.map((one) => [one.id, one]));
+  const root = () => mixes.find((one) => one.in === null)?.id ?? null;
+  /** Whether a mix is a mix, or in it, all the way down. */
+  const inMix = (id, mix, all) => {
+    for (let at = id; at; at = all.get(at)?.in ?? null) if (at === mix) return true;
+    return false;
+  };
+  const remember = () => mixer.remember({ ...state, text: field.value });
+
+  /** Follows what's found where it looks: in the mix on screen, all the way down, or everywhere (the drafts too). */
+  function find() {
+    const scoped = state.scope === 'here' ? (here ?? root()) : null;
+    // Where it looks isn't known yet: the mixes are read first.
+    if (state.scope === 'here' && scoped === null) return;
+    const key = JSON.stringify(scoped);
+    if (stopFinding && key === finding) return;
+    stopFinding?.();
+    finding = key;
+    stopFinding = mixer.find({ ...(scoped ? { within: scoped } : {}), values: [] }, (now) => {
+      found = now;
+      draw();
+    });
+  }
+
+  function choose(group, value) {
+    for (const one of group.children) one.classList.toggle('chosen', one.dataset.value === value);
+  }
+
+  function draw() {
+    const all = byId();
+    const scoped = state.scope === 'here' ? (here ?? root()) : null;
+    scopes.firstElementChild.textContent = `In ${all.get(here ?? root())?.name ?? 'this mix'}`;
+    choose(scopes, state.scope);
+    choose(sorts, state.sort);
+    const text = field.value.trim();
+    const words = fold(text);
+    const typed = new Map(types.objectTypes.map((one) => [one.id, one]));
+    const rows = [
+      ...mixes.filter((one) => one.id !== scoped && one.in !== null && (scoped === null || inMix(one.id, scoped, all))).map((one) => ({ ...one, typeName: 'Mix', changed: '', mix: true, draft: false })),
+      ...found.map((one) => ({ id: one.id, name: one.name, icon: one.icon, type: one.type, typeName: one.typeName, in: one.in, changed: one.changed, mix: false, draft: one.draft === true })),
+    ].filter((one) => words === '' || fold(one.name).includes(words) || fold(one.typeName).startsWith(words));
+    const groups = new Map();
+    if (state.sort === 'recent') groups.set('', rows.sort((a, b) => Number(b.mix) - Number(a.mix) || b.changed.localeCompare(a.changed)));
+    else {
+      // Mixes, then the drafts, then each type (those nothing here is of too): by what they are, never by name.
+      const groupOf = (one) => (one.mix ? 'mixes' : one.draft ? 'drafts' : `type:${one.type ?? ''}`);
+      for (const one of rows) groups.set(groupOf(one), [...(groups.get(groupOf(one)) ?? []), one]);
+      for (const type of types.objectTypes) if (!groups.has(`type:${type.id}`) && (words === '' || fold(type.name).startsWith(words))) groups.set(`type:${type.id}`, []);
+      for (const these of groups.values()) these.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    const nameOf = (kind) => (kind === 'mixes' ? 'Mixes' : kind === 'drafts' ? 'Inbox' : (typed.get(kind.slice(5))?.name ?? groups.get(kind)?.[0]?.typeName ?? ''));
+    const rank = (kind) => (kind === 'mixes' ? 0 : kind === 'drafts' ? 1 : 2);
+    const kinds = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
+    const sign = JSON.stringify([state, scoped, kinds, [...groups.values()].map((these) => these.map((one) => [one.id, one.name, one.icon, one.in])), types.objectTypes.map((one) => [one.id, one.name, one.icon])]);
+    if (sign === shown) return;
+    shown = sign;
+    const had = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    const parts = [];
+    for (const kind of kinds) {
+      const these = groups.get(kind);
+      const type = kind.startsWith('type:') ? typed.get(kind.slice(5)) : undefined;
+      if (type) {
+        // A type's header builds it.
+        const header = el('button', 'group type');
+        header.title = `Edit the type ${type.name}`;
+        header.append(el('span', 'name', `${type.icon}  ${type.name}`), el('span', 'count', these.length.toLocaleString('en-US')), el('span', 'edit', 'Edit'));
+        header.addEventListener('click', () => mixer.editType(type.id));
+        parts.push(header);
+      } else if (kind !== '') parts.push(el('span', 'group', `${nameOf(kind)} ${these.length.toLocaleString('en-US')}`));
+      for (const one of these) {
+        const row = el('button', 'row');
+        row.setAttribute('role', 'listitem');
+        row.dataset.id = one.id;
+        row.append(el('span', 'icon', one.icon), el('span', 'name', one.name));
+        // Where it is, when it isn't right in the mix looked in.
+        const where = one.in !== null && one.in !== scoped ? all.get(one.in)?.name : undefined;
+        if (state.sort === 'recent') row.append(el('span', 'kind', one.typeName));
+        if (where) row.append(el('span', 'where', `in ${where}`));
+        row.title = where ? `${one.name}, in ${where}` : one.name;
+        row.addEventListener('click', () => mixer.open(one.id));
+        parts.push(row);
+      }
+    }
+    if (parts.length === 0) parts.push(el('span', 'none', text !== '' ? 'Nothing so named.' : `Nothing is in ${scoped ? (all.get(scoped)?.name ?? 'this mix') : 'Mixer'} yet.`));
+    list.replaceChildren(...parts);
+    if (had) [...list.querySelectorAll('.row')].find((one) => one.dataset.id === had)?.focus({ preventScroll: true });
+  }
+
+  for (const [group, key] of [[scopes, 'scope'], [sorts, 'sort']]) {
+    for (const one of group.children) {
+      one.addEventListener('click', () => {
+        state[key] = one.dataset.value;
+        remember();
+        find();
+        draw();
+      });
+    }
+  }
+  document.getElementById('new-type').addEventListener('click', (event) => mixer.newType({ at: event.currentTarget }));
+  document.getElementById('trash').addEventListener('click', (event) => mixer.trash({ at: event.currentTarget }));
+  field.addEventListener('input', () => {
+    remember();
+    draw();
+  });
+  // ↓ from the field goes to the rows, ↑ and ↓ among them; Enter in the field opens the first.
+  field.addEventListener('keydown', (key) => {
+    if (key.isComposing) return;
+    if (key.key === 'ArrowDown') {
+      key.preventDefault();
+      list.querySelector('button')?.focus();
+    } else if (key.key === 'Enter') {
+      key.preventDefault();
+      list.querySelector('.row')?.click();
+    }
+  });
+  list.addEventListener('keydown', (key) => {
+    if (key.key !== 'ArrowDown' && key.key !== 'ArrowUp') return;
+    const rows = [...list.querySelectorAll('button')];
+    const at = rows.indexOf(document.activeElement);
+    if (at === -1) return;
+    key.preventDefault();
+    if (key.key === 'ArrowUp' && at === 0) return field.focus();
+    rows[Math.max(0, Math.min(rows.length - 1, at + (key.key === 'ArrowDown' ? 1 : -1)))].focus();
+  });
+
+  mixer.mixes((now) => {
+    mixes = now;
+    find();
+    draw();
+  });
+  mixer.types((now) => {
+    types = now;
+    draw();
+  });
+  // The mix on screen: the one open, or the one the object open is in (drawn on an object, its own's).
+  let focused = false;
+  mixer.onChange((seen) => {
+    const open = seen.alone ? seen.open : seen.object;
+    here = open ? (seen.alone && open.kind === 'mix' ? open.id : (open.in ?? null)) : null;
+    find();
+    draw();
+    if (!focused) {
+      focused = true;
+      field.focus({ preventScroll: true });
+    }
+  });
+</script>
+</body>
+</html>
