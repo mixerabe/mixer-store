@@ -1,0 +1,227 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  /* Its colors, light and dark as the system is: Mixer's own, as the shell draws its panels. */
+  :root { --card: #ffffff; --card-2: #f2f2f5; --menu: #ffffff; --bubble: #e8e8ed; --accent: #0071e3; --link: #0066cc; --mention: #0058b9; }
+  @media (prefers-color-scheme: dark) {
+    :root { --card: #151517; --card-2: #0f0f11; --menu: #2c2c2e; --bubble: #3a3a3c; --accent: #0a84ff; --link: #4da3ff; --mention: #6cb4ff; }
+  }
+  body { overflow: hidden; font-size: 13px; line-height: 1.45; }
+  [hidden] { display: none !important; }
+  @keyframes pulse { to { opacity: .35; } }
+  @keyframes rise { from { opacity: 0; transform: scale(.97); } }
+
+  /* The chat, the Agent tab of a panel: its head (the chat's title and agent, the chats, a new one, ⋯), then what's
+     said, what's asked, and the composer. */
+  .chat-panel { height: 100%; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; }
+  .chat-panel button { font: inherit; color: inherit; }
+  .chat-panel button:focus-visible, .chat-panel a:focus-visible { outline: 2px solid rgba(0, 113, 227, .7); outline-offset: 1px; }
+  .chat-head { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 6px; box-sizing: border-box; border-bottom: 1px solid color-mix(in srgb, var(--mixer-ink) 8%, transparent); }
+  .chat-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; font-size: 15px; line-height: 1; background: none; border: 0; border-radius: 7px; opacity: .7; cursor: pointer; }
+  .chat-icon:hover:not(:disabled) { opacity: 1; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); }
+  .chat-icon:disabled { opacity: .3; cursor: default; }
+  .chat-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; padding: 0 4px; }
+  .chat-name { min-width: 0; padding: 2px 4px; overflow: hidden; font-size: 14px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; background: none; border: 0; border-radius: 5px; cursor: text; }
+  .chat-name:hover:not(.static) { background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); }
+  .chat-name.static { cursor: default; }
+  .chat-agent { flex: none; max-width: 40%; overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; opacity: .55; }
+  .chat-agent.pick { padding: 2px 6px; background: none; border: 0; border-radius: 5px; cursor: pointer; }
+  .chat-agent.pick:hover:not(:disabled) { opacity: .9; background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); }
+  .chat-agent.pick:disabled { cursor: default; }
+  .chat-rename { flex: 1; min-width: 0; padding: 3px 6px; font: inherit; font-size: 14px; font-weight: 600; color: inherit; background: var(--card); border: 0; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(0, 113, 227, .7); outline: none; }
+  .chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* What's said: the user's on the right, in bubbles; the agent's as it writes it, its steps and thoughts folded. */
+  .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 10px; }
+  .chat-thread { display: flex; flex-direction: column; gap: 10px; }
+  .chat-hello { display: flex; flex-direction: column; gap: 6px; margin: 18vh auto 0; max-width: 280px; text-align: center; }
+  .chat-hello-name { font-size: 20px; font-weight: 600; }
+  .chat-hello-hint { opacity: .6; }
+  .chat-user { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 85%; }
+  .chat-bubble { padding: 7px 12px; overflow-wrap: anywhere; background: var(--bubble); border-radius: 16px 16px 4px 16px; }
+  .chat-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .chat-file { max-width: 100%; padding: 2px 9px; overflow: hidden; font-size: 12px; color: inherit; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); border-radius: 999px; }
+  .chat-file:hover { background: color-mix(in srgb, var(--mixer-ink) 10%, transparent); }
+  .chat-answer { overflow-wrap: anywhere; }
+  .chat-answer.streaming > :last-child::after { content: ''; display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: currentColor; opacity: .5; animation: pulse .6s ease-in-out infinite alternate; }
+  .chat-copy { display: block; margin-top: 2px; padding: 1px 6px; font-size: 11px !important; background: none; border: 0; border-radius: 5px; opacity: 0; cursor: pointer; }
+  .chat-answer:hover .chat-copy, .chat-copy:focus-visible { opacity: .55; }
+  .chat-copy:hover { opacity: 1 !important; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); }
+  /* Markdown, as the agent writes it. */
+  .chat-bubble > :first-child, .chat-answer > :first-child, .chat-thought > :first-child, .chat-plan > :first-child { margin-top: 0; }
+  .chat-bubble > :last-child, .chat-answer > :last-child:not(.chat-copy), .chat-answer > :nth-last-child(2):has(+ .chat-copy), .chat-thought > :last-child, .chat-plan > :last-child { margin-bottom: 0; }
+  .chat-panel :is(p, ul, ol, pre, blockquote, .table) { margin: 0 0 8px; }
+  .chat-panel :is(h3, h4, h5, h6) { margin: 12px 0 6px; line-height: 1.3; }
+  .chat-panel h3 { font-size: 17px; }
+  .chat-panel h4 { font-size: 15px; }
+  .chat-panel h5, .chat-panel h6 { font-size: 13px; }
+  .chat-panel :is(ul, ol) { padding-left: 20px; }
+  .chat-panel li > :is(ul, ol, p) { margin: 2px 0; }
+  .chat-panel li + li { margin-top: 2px; }
+  .chat-panel .task { opacity: .7; }
+  .chat-panel code { padding: 1px 4px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); border-radius: 4px; }
+  .chat-panel pre { padding: 8px 10px; overflow-x: auto; background: var(--card-2); border-radius: 8px; }
+  .chat-panel pre code { padding: 0; font-size: 12px; line-height: 1.45; background: none; }
+  .chat-panel blockquote { padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--mixer-ink) 15%, transparent); opacity: .85; }
+  .chat-panel hr { height: 1px; margin: 12px 0; background: color-mix(in srgb, var(--mixer-ink) 12%, transparent); border: 0; }
+  .chat-panel .table { overflow-x: auto; }
+  .chat-panel table { border-collapse: collapse; font-size: 12.5px; }
+  .chat-panel :is(th, td) { padding: 4px 8px; text-align: left; border: 1px solid color-mix(in srgb, var(--mixer-ink) 12%, transparent); }
+  .chat-panel th { background: color-mix(in srgb, var(--mixer-ink) 4%, transparent); }
+  .chat-panel a { color: var(--link); text-decoration: none; }
+  .chat-panel a:hover { text-decoration: underline; }
+  .chat-panel a.mention { padding: 0 4px; color: var(--mention); background: rgba(0, 113, 227, .1); border-radius: 5px; }
+  /* A fold: a turn's steps, or a thought, one line, opened to show what's under it. */
+  .chat-fold { display: flex; flex-direction: column; min-width: 0; }
+  .chat-fold-head, .chat-step-head { max-width: 100%; padding: 1px 0; overflow: hidden; font-size: 12.5px !important; text-align: left; white-space: nowrap; text-overflow: ellipsis; background: none; border: 0; opacity: .6; cursor: pointer; }
+  .chat-fold-head:hover, .chat-step-head:hover { opacity: .9; }
+  .chat-fold.running > .chat-fold-head { opacity: .85; animation: pulse .9s ease-in-out infinite alternate; }
+  .chat-fold.failed > .chat-fold-head { color: #b3261e; }
+  .chat-fold-body { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 2px 5px; padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--mixer-ink) 8%, transparent); }
+  .chat-thought { font-size: 12.5px; opacity: .7; }
+  .chat-step { display: flex; flex-direction: column; min-width: 0; }
+  .chat-step.failed > .chat-step-head { color: #b3261e; opacity: .85; }
+  .chat-step-detail { max-height: 220px; margin: 2px 0 4px; padding: 6px 8px; overflow: auto; font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card-2); border-radius: 6px; }
+  .chat-todo { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; background: var(--card); border-radius: 10px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 8%, transparent); }
+  .chat-todo .todo { display: flex; gap: 6px; }
+  .chat-todo .mark { flex: none; opacity: .6; }
+  .chat-todo .completed .what { text-decoration: line-through; opacity: .55; }
+  .chat-todo .in_progress .what { font-weight: 600; }
+  .chat-notice { align-self: center; max-width: 90%; padding: 4px 10px; font-size: 12px; text-align: center; background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); border-radius: 8px; }
+  .chat-notice.error { color: #b3261e; background: #fdecea; }
+  .chat-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .chat-changed .label { margin-right: 2px; font-size: 11px; font-weight: 600; opacity: .55; }
+  .chat-object { max-width: 100%; padding: 2px 9px; overflow: hidden; font-size: 12px !important; color: var(--mention) !important; white-space: nowrap; text-overflow: ellipsis; background: rgba(0, 113, 227, .1); border: 0; border-radius: 999px; cursor: pointer; }
+  .chat-object:hover:not(:disabled) { background: rgba(0, 113, 227, .18); }
+  .chat-object:disabled { color: inherit !important; background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); opacity: .6; cursor: default; }
+  .chat-working { display: flex; gap: 4px; padding: 4px 0; }
+  .chat-working span { width: 6px; height: 6px; background: currentColor; border-radius: 50%; opacity: .2; animation: chat-dot 1.2s ease-in-out infinite; }
+  .chat-working span:nth-child(2) { animation-delay: .15s; }
+  .chat-working span:nth-child(3) { animation-delay: .3s; }
+  @keyframes chat-dot { 40% { opacity: .7; } }
+  /* What a turn asks of the user, as cards over the composer: to do what can't be undone, a question, a plan. */
+  .chat-asks { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 55%; padding: 0 12px 4px; overflow-y: auto; }
+  .chat-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); border-radius: 12px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 10%, transparent), 0 4px 14px rgba(0, 0, 0, .08); animation: rise .12s ease-out; }
+  .chat-card.permission { box-shadow: 0 0 0 1.5px rgba(208, 52, 44, .45), 0 4px 14px rgba(0, 0, 0, .08); }
+  .chat-card-title { font-weight: 600; overflow-wrap: anywhere; }
+  .chat-card-why { font-size: 12px; opacity: .65; }
+  .chat-card .chat-step-detail { max-height: 120px; margin: 0; }
+  .chat-card-choices { display: flex; align-items: center; gap: 6px; }
+  .chat-card-choices > button, .chat-agent-form .chat-card-choices > button { flex: none; padding: 5px 12px; font-weight: 500; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); border: 0; border-radius: 999px; cursor: pointer; }
+  .chat-card-choices > button:hover:not(:disabled) { background: color-mix(in srgb, var(--mixer-ink) 10%, transparent); }
+  .chat-card-choices > button.sure { color: #fff; background: var(--accent); }
+  .chat-card-choices > button.sure:hover:not(:disabled) { background: #0062c4; }
+  .chat-card.permission .chat-card-choices > button.sure { background: #d0342c; }
+  .chat-card.permission .chat-card-choices > button.sure:hover { background: #b82a23; }
+  .chat-card-choices > button:disabled { opacity: .45; cursor: default; }
+  .chat-card-field { flex: 1; min-width: 0; padding: 5px 9px; font: inherit; color: inherit; background: color-mix(in srgb, var(--mixer-ink) 4%, transparent); border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 10%, transparent); resize: vertical; }
+  .chat-card-field:focus { outline: none; box-shadow: inset 0 0 0 2px rgba(0, 113, 227, .7); }
+  .chat-question { display: flex; flex-direction: column; gap: 6px; }
+  .chat-options { display: flex; flex-direction: column; gap: 4px; }
+  .chat-option { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; text-align: left; background: color-mix(in srgb, var(--mixer-ink) 3%, transparent); border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 10%, transparent); cursor: pointer; }
+  .chat-option:hover { background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); }
+  .chat-option.chosen { background: rgba(0, 113, 227, .07); box-shadow: inset 0 0 0 2px var(--accent); }
+  .chat-option .label { font-weight: 500; }
+  .chat-option .about { font-size: 12px; opacity: .65; }
+  .chat-plan { max-height: 300px; padding: 8px 10px; overflow-y: auto; background: var(--card-2); border-radius: 8px; }
+  /* What's waiting for the turn under way to end, to take back. */
+  .chat-waiting { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 0 12px 4px; }
+  .chat-wait { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; font-size: 12px; background: color-mix(in srgb, var(--mixer-ink) 4%, transparent); border-radius: 8px; }
+  .chat-wait .label { flex: none; font-weight: 600; opacity: .55; }
+  .chat-wait .text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chat-wait button { flex: none; width: 22px; height: 22px; padding: 0; font-size: 11px !important; background: none; border: 0; border-radius: 50%; opacity: .6; cursor: pointer; }
+  .chat-wait button:hover { opacity: 1; background: color-mix(in srgb, var(--mixer-ink) 8%, transparent); }
+  /* The composer: what's dropped in, what's typed, and how the chat works (Act or Plan, its model and effort). */
+  .chat-composer { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; margin: 6px 12px calc(12px + var(--mixer-bar, 0px)); padding: 8px 8px 6px; background: var(--card); border-radius: 14px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 12%, transparent), 0 2px 8px rgba(0, 0, 0, .05); }
+  .chat-composer:focus-within { box-shadow: 0 0 0 1px rgba(0, 113, 227, .5), 0 2px 8px rgba(0, 0, 0, .05); }
+  .chat-panel.dropping .chat-composer { box-shadow: 0 0 0 2px rgba(0, 113, 227, .8); }
+  .chat-field { field-sizing: content; min-height: calc(1.45em + 4px); max-height: calc(1.45em * 6 + 4px); padding: 2px 4px; overflow-y: auto; font: inherit; font-size: 14px; line-height: 1.45; color: inherit; background: none; border: 0; outline: none; resize: none; }
+  .chat-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chat-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 3px 2px 9px; font-size: 12px; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); border-radius: 999px; }
+  .chat-chip .name { min-width: 0; overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+  .chat-chip .size { flex: none; opacity: .55; }
+  .chat-chip button { flex: none; width: 18px; height: 18px; padding: 0; font-size: 10px !important; background: none; border: 0; border-radius: 50%; opacity: .6; cursor: pointer; }
+  .chat-chip button:hover { opacity: 1; background: color-mix(in srgb, var(--mixer-ink) 8%, transparent); }
+  /* One row, however narrow: the pickers give way (Stop and Send beside each other while a turn runs). */
+  .chat-foot { display: flex; align-items: center; gap: 2px 4px; min-width: 0; }
+  .chat-foot > .mixer-spacer { flex: 1 1 0; min-width: 0; }
+  .chat-foot > .chat-select { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
+  .chat-foot .chat-icon { width: 26px; height: 26px; font-size: 14px; }
+  .chat-mode { display: inline-flex; padding: 2px; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); border-radius: 7px; }
+  .chat-mode button { padding: 1px 8px; font-size: 12px !important; background: none; border: 0; border-radius: 5px; cursor: pointer; }
+  .chat-mode button.chosen { font-weight: 600; background: var(--card); box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+  .chat-select { field-sizing: content; max-width: 112px; padding: 2px 2px; font: inherit; font-size: 12px; color: inherit; background: none; border: 0; border-radius: 5px; opacity: .75; cursor: pointer; }
+  .chat-select:hover { background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); opacity: 1; }
+  .chat-select:focus-visible { outline: 2px solid rgba(0, 113, 227, .7); }
+  .chat-context { font-size: 11px; font-variant-numeric: tabular-nums; opacity: .5; }
+  .chat-send, .chat-stop { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; font-weight: 700; border: 0; border-radius: 50%; cursor: pointer; }
+  .chat-send { font-size: 15px !important; }
+  .chat-send.queue { color: var(--mention) !important; background: rgba(0, 113, 227, .14); }
+  .chat-send.queue:hover:not(:disabled) { background: rgba(0, 113, 227, .22); }
+  .chat-send { color: #fff !important; background: var(--accent); }
+  .chat-send:hover:not(:disabled) { background: #0062c4; }
+  .chat-send:disabled { opacity: .45; cursor: default; }
+  .chat-stop { font-size: 11px !important; background: color-mix(in srgb, var(--mixer-ink) 8%, transparent); }
+  .chat-stop:hover { background: color-mix(in srgb, var(--mixer-ink) 13%, transparent); }
+  .chat-typeahead { position: absolute; z-index: 1; left: 0; right: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; max-height: 260px; padding: 4px; overflow-y: auto; background: var(--card); border-radius: 10px; box-shadow: 0 8px 30px rgba(0, 0, 0, .2), 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 6%, transparent); }
+  .chat-typeahead button { display: flex; flex: none; align-items: baseline; gap: 8px; padding: 5px 8px; text-align: left; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .chat-typeahead button.chosen { background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); }
+  .chat-typeahead .icon { flex: none; width: 18px; text-align: center; }
+  .chat-typeahead .name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+  .chat-typeahead .kind { flex: none; font-size: 12px; opacity: .5; }
+  /* The chats, the latest first, and the agents. */
+  .chat-filter { flex: none; margin: 10px 12px 4px; padding: 6px 10px; font: inherit; font-size: 13px; color: inherit; background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 10%, transparent); }
+  .chat-filter:focus { outline: none; box-shadow: inset 0 0 0 2px rgba(0, 113, 227, .7); }
+  .chat-list { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 4px 6px; overflow-y: auto; }
+  .chat-row { display: flex; flex: none; align-items: center; gap: 10px; padding: 7px 8px; text-align: left; background: none; border: 0; border-radius: 8px; cursor: pointer; }
+  .chat-row:hover { background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); }
+  .chat-row .text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+  .chat-row .name { overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+  .chat-row .meta { overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; opacity: .55; }
+  .chat-row .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+  .chat-row .dot.running { background: #0a84ff; animation: pulse 1s ease-in-out infinite alternate; }
+  .chat-row .dot.asking { background: #ff9f0a; }
+  .chat-row .dot.fresh { background: #0a84ff; }
+  .chat-row .dot.stopped { background: color-mix(in srgb, var(--mixer-ink) 25%, transparent); }
+  .chat-none { padding: 18px 8px; opacity: .6; }
+  .chat-list-foot { flex: none; display: flex; gap: 12px; padding: 8px 14px calc(12px + var(--mixer-bar, 0px)); border-top: 1px solid color-mix(in srgb, var(--mixer-ink) 8%, transparent); }
+  .chat-link { padding: 4px 2px; color: var(--link) !important; background: none; border: 0; cursor: pointer; }
+  .chat-link:hover { text-decoration: underline; }
+  .chat-agent-form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px calc(14px + var(--mixer-bar, 0px)); overflow-y: auto; }
+  .chat-field-row { display: flex; flex-direction: column; gap: 4px; }
+  .chat-field-row .label { font-size: 11px; font-weight: 600; opacity: .6; }
+  .chat-field-row .hint { font-size: 11.5px; opacity: .55; }
+  .chat-input { padding: 6px 9px; font: inherit; font-size: 13px; color: inherit; background: color-mix(in srgb, var(--mixer-ink) 4%, transparent); border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 10%, transparent); }
+  .chat-input:focus { outline: none; box-shadow: inset 0 0 0 2px rgba(0, 113, 227, .7); }
+  .chat-input.tall { min-height: 140px; line-height: 1.45; resize: vertical; }
+  .chat-agent-form .chat-delete { color: #d0342c !important; background: rgba(208, 52, 44, .08) !important; }
+  .chat-agent-form .chat-delete:hover:not(:disabled) { background: rgba(208, 52, 44, .14) !important; }
+  .chat-saved { font-size: 12px; opacity: .55; }
+  @media (prefers-reduced-motion: reduce) { .chat-card, .chat-working span, .chat-fold.running > .chat-fold-head, .chat-row .dot.running, .chat-answer.streaming > :last-child::after { animation: none; } }
+  /* A permission asked in Ask, which can be undone, isn't a warning. */
+  .chat-card.permission.safe { box-shadow: 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 10%, transparent), 0 4px 14px rgba(0, 0, 0, .08); }
+  .chat-card.permission.safe .chat-card-choices > button.sure { background: var(--accent); }
+  .chat-card.permission.safe .chat-card-choices > button.sure:hover { background: #0062c4; }
+
+  /* A menu, or a question asked once more (Delete…), by what opened it, as the shell draws its own. */
+  .menu { position: fixed; z-index: 9; display: flex; flex-direction: column; box-sizing: border-box; min-width: 160px; max-width: min(320px, calc(100vw - 16px)); padding: 4px; color: var(--mixer-ink); background: var(--menu); border-radius: 8px; box-shadow: 0 8px 30px rgba(0, 0, 0, .2), 0 0 0 1px color-mix(in srgb, var(--mixer-ink) 6%, transparent); animation: rise .1s ease-out; }
+  .menu:focus { outline: none; }
+  .menu button { padding: 6px 10px; overflow: hidden; font: inherit; color: inherit; text-align: left; white-space: nowrap; text-overflow: ellipsis; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .menu:not(:has(button:focus)) button:hover, .menu button:focus { background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); outline: none; }
+  .menu .line { height: 1px; margin: 4px 6px; background: color-mix(in srgb, var(--mixer-ink) 10%, transparent); }
+  .menu.asking { gap: 10px; padding: 10px; }
+  .menu .question { max-width: 300px; padding: 0 2px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .menu .choices { display: flex; justify-content: flex-end; gap: 6px; }
+  .menu .choices button { padding: 5px 12px; text-align: center; background: color-mix(in srgb, var(--mixer-ink) 6%, transparent); }
+  .menu .choices button.sure { color: #fff; background: #d0342c; }
+  .menu.asking .choices button.sure:hover, .menu .choices button.sure:focus { background: #b82a23; }
+  .menu .choices button.sure:focus { outline: 2px solid rgba(208, 52, 44, .35); outline-offset: 1px; }
+  .menu.asking:not(:has(button:focus)) .choices button:not(.sure):hover, .menu .choices button:not(.sure):focus { background: color-mix(in srgb, var(--mixer-ink) 12%, transparent); }
+  @media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
+</style>
+</head>
+<body>
+<div id="chat" class="chat-panel" aria-label="Chat"></div>
+<script type="module" src="chat.js"></script>
+</body>
+</html>

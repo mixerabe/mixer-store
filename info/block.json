@@ -3,9 +3,9 @@
   "name": "Info",
   "icon": "ℹ️",
   "key": "info",
-  "api": 4,
-  "version": 3,
-  "description": "Says what an object is, and how agents work on it.",
+  "api": 6,
+  "version": 4,
+  "description": "What's open, an object or a mix: what it is, where it is, and what's done to it.",
   "center": false,
   "actions": ["write"]
 }

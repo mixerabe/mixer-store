@@ -1,0 +1,12 @@
+{
+  "id": "a9e7faf0-5a24-4116-b8bc-d579527d61ec",
+  "name": "Agent",
+  "icon": "✨",
+  "key": "agent",
+  "api": 6,
+  "version": 1,
+  "description": "Chats with your agents, beside whatever's open.",
+  "center": false,
+  "alone": true,
+  "uses": ["agents"]
+}

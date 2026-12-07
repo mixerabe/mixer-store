@@ -2,72 +2,318 @@
 <html>
 <head>
 <style>
-  main { box-sizing: border-box; max-width: 70ch; margin: 0 auto; padding: 12px 20px 24px; font-size: 15px; line-height: 1.45; }
-  .title { display: flex; align-items: baseline; gap: 6px; margin: 0 0 2px; font-weight: 600; }
-  .title .type { font-weight: 400; opacity: .68; }
-  label { display: block; margin: 12px 0 4px; font-size: 13px; opacity: .68; }
-  textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 8px 10px; font: inherit; color: inherit; background: var(--mixer-fill); border: 0; border-radius: 8px; outline: none; resize: vertical; }
-  textarea:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--mixer-ink) 22%, transparent); }
-  #state { min-height: 1.4em; margin: 10px 0 0; font-size: 12px; opacity: .6; }
+  body { box-sizing: border-box; overflow: auto; font-size: 13px; line-height: 1.4; }
+  main { box-sizing: border-box; max-width: 60ch; margin: 0 auto; padding: 14px 14px 20px; }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  button:hover { background: var(--mixer-fill); }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); outline-offset: -2px; }
+  .quiet { color: color-mix(in srgb, currentColor 62%, transparent); }
+
+  /* Its name, renamed where it is; under it, its type and the mix it's in, each a button. */
+  #name { box-sizing: border-box; width: 100%; margin: 0 0 2px; padding: 3px 6px; font-family: inherit; font-size: 18px; font-weight: 600; line-height: 1.3; color: inherit; background: none; border: 0; border-radius: 6px; outline: none; }
+  #name:hover, #name:focus { background: var(--mixer-fill); }
+  #facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 0 4px; }
+  #facts button { padding: 2px 6px; }
+  #facts .sep { padding: 0 2px; opacity: .4; }
+
+  section { padding: 12px 0; border-top: 1px solid var(--mixer-line); }
+  section:first-of-type { border-top: 0; }
+  h2 { margin: 0 0 6px; padding: 0 6px; font-size: 12px; font-weight: 600; color: color-mix(in srgb, currentColor 62%, transparent); }
+
+  /* What's said of it: what it is, and how agents work on it. */
+  label { display: block; margin: 0 0 2px; padding: 0 6px; font-size: 12px; color: color-mix(in srgb, currentColor 62%, transparent); }
+  textarea { display: block; box-sizing: border-box; width: 100%; min-height: 54px; margin: 0 0 10px; padding: 6px; font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; outline: none; resize: vertical; }
+  textarea:hover, textarea:focus { background: var(--mixer-fill); }
+  textarea::placeholder { color: inherit; opacity: .36; }
+  #state { min-height: 1.2em; margin: -4px 0 0; padding: 0 6px; font-size: 11px; opacity: .55; }
   #state.failed { color: #d70015; opacity: 1; }
+
+  /* Its blocks: each where it is, and what can be done to it there. */
+  .row { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 0 0 6px; border-radius: 6px; }
+  .row .icon { flex: none; width: 18px; text-align: center; }
+  .row .what { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .row .where { flex: none; font-size: 12px; }
+  .row button { flex: none; height: 24px; padding: 0 8px; font-size: 12px; }
+  .row.off .what, .row.off .icon { opacity: .45; }
+  /* Pinned or not: a box for each mix it's in. */
+  .pin { cursor: pointer; }
+  .pin input { width: 14px; height: 14px; margin: 0; accent-color: currentColor; cursor: pointer; }
+
+  #times { padding: 0 6px; font-size: 12px; }
+  #actions { display: flex; flex-wrap: wrap; gap: 4px; }
+  #actions button { padding: 4px 8px; }
+  #actions .spacer { flex: 1; }
+  #actions .danger { color: #d70015; }
+  /* Nothing open it can tell of. */
+  #empty { margin: 40px 0 0; text-align: center; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <p class="title"><span id="name"></span><span class="type" id="type"></span></p>
-  <label for="about">What it is</label>
-  <textarea id="about" data-field="about" rows="4" placeholder="What it is, as you'd tell someone new to it. Agents always have this."></textarea>
-  <label for="instructions">How agents work on it</label>
-  <textarea id="instructions" data-field="instructions" rows="6" placeholder="What Claude should know, and do, working on it. Agents read this when they do."></textarea>
-  <p id="state" role="status" aria-live="polite"></p>
+  <p id="empty" class="quiet" hidden>No object or mix open</p>
+  <section id="top">
+    <input id="name" aria-label="Name" spellcheck="false" maxlength="200">
+    <div id="facts"></div>
+  </section>
+  <section id="said">
+    <label for="about">What it is</label>
+    <textarea id="about" data-field="about" rows="3" placeholder="What it is, as you'd tell someone new to it. Agents always have this."></textarea>
+    <label for="instructions" id="instructions-label">How agents work on it</label>
+    <textarea id="instructions" data-field="instructions" rows="3" placeholder="What Claude should know, and do, working on it."></textarea>
+    <p id="state" role="status" aria-live="polite"></p>
+  </section>
+  <section id="blocks-section">
+    <h2>Blocks</h2>
+    <div id="blocks"></div>
+  </section>
+  <section id="pins-section">
+    <h2>Pinned to</h2>
+    <div id="pins"></div>
+  </section>
+  <section id="times-section">
+    <p id="times" class="quiet"></p>
+  </section>
+  <section id="actions-section">
+    <div id="actions"></div>
+  </section>
 </main>
 <script>
-  // Info, a block an object may hold: what the user says its object is (its about, which agents always have) and how
-  // agents work on it (its instructions, a skill they read when they do), kept in its value. Each is saved half a
-  // second after typing stops, or as it's left, by its action `write`, which puts them out for agents. What's said of
-  // every object of its type is the type's, in the type window.
+  // Info: what's open, an object or a mix. On every object, first in its panel, it's the object's: what it is (its name,
+  // its type, the mix it's in), what's said of it (kept in its value, written out for agents by its action `write`), its
+  // blocks and where each is, the mixes it's pinned to, when it was made and changed, and what's done to it (Change
+  // type…, Move to Trash). In a mix's panel, drawn on no object, it's the mix's: its name, the mix it's in, what's said of
+  // it (Mixer's own, `say`), New mix, and Move to Trash. What it asks of the shell (moving, changing a type, building
+  // one, showing a block) the shell does.
   const state = document.getElementById('state');
   const areas = [...document.querySelectorAll('textarea')];
+  const nameField = document.getElementById('name');
   const timers = new Map();
-  /** Its block's address, and whether it's been drawn yet. */
-  let address = null;
+  /** What it draws, as it was last given it. */
+  let seen = null;
+  /** What it tells of: an object, with the block this is of it; or a mix, drawn on no object; none, nothing open. */
+  let what = null;
+  /** When what's said of the mix last changed, as it last heard: each write is set from it. */
+  let saidAt = null;
+  /** What it writes of a mix, one after another, each set from when the one before left it. */
+  let saying = Promise.resolve();
   let drawn = false;
 
-  /** Saves a field half a second after typing stops, or at once when it's left. */
+  const el = (tag, className, text) => {
+    const made = document.createElement(tag);
+    if (className) made.className = className;
+    if (text !== undefined) made.textContent = text;
+    return made;
+  };
+  const act = (label, run, className) => {
+    const made = el('button', className, label);
+    made.type = 'button';
+    made.addEventListener('click', (event) => run(event.currentTarget));
+    return made;
+  };
+  const failed = (problem) => {
+    state.className = 'failed';
+    state.textContent = problem instanceof Error ? problem.message : String(problem);
+  };
+  const show = (id, shown) => (document.getElementById(id).hidden = !shown);
+
+  /**
+   * Writes what's said, in a field, of what it told of as it was typed (`target`): an object's, through its Info block's
+   * action; a mix's, set from when it last changed.
+   */
+  async function write(target, field, text) {
+    if (target.kind === 'object') return mixer.act(target.block, 'write', { field, text });
+    const id = target.mix.id;
+    saying = saying.catch(() => {}).then(async () => {
+      const after = await mixer.say(id, { [field]: text, changed: target.at() });
+      if (what?.kind === 'mix' && what.mix.id === id) saidAt = after.changed;
+    });
+    return saying;
+  }
+
+  /** Saves what's said half a second after typing stops, or at once as it's left, or as what it tells of changes. */
   function save(area, now = false) {
-    clearTimeout(timers.get(area.id));
+    clearTimeout(timers.get(area.id)?.timer);
+    const target = what.kind === 'object' ? { kind: 'object', block: seen.id } : { kind: 'mix', mix: what.mix, at: () => saidAt };
     const run = async () => {
+      if (!timers.has(area.id)) return;
+      clearTimeout(timers.get(area.id).timer);
       timers.delete(area.id);
       try {
-        await mixer.act(address, 'write', { field: area.dataset.field, text: area.value });
+        await write(target, area.dataset.field, area.value);
         if (timers.size === 0) {
           state.className = '';
           state.textContent = 'Saved';
         }
       } catch (problem) {
-        state.className = 'failed';
-        state.textContent = `Not saved: ${problem instanceof Error ? problem.message : problem}`;
+        failed(`Not saved: ${problem instanceof Error ? problem.message : problem}`);
       }
     };
     state.className = '';
     state.textContent = 'Saving…';
-    if (now) return void run();
-    timers.set(area.id, setTimeout(run, 500));
+    timers.set(area.id, { timer: setTimeout(run, 500), run });
+    if (now) void run();
   }
   for (const area of areas) {
     area.addEventListener('input', () => save(area));
     area.addEventListener('blur', () => timers.has(area.id) && save(area, true));
   }
 
-  mixer.onChange((seen) => {
-    address = seen.id;
-    document.getElementById('name').textContent = seen.object.name;
-    document.getElementById('type').textContent = seen.object.typeName;
-    const value = seen.data?.value ?? {};
-    // What's typed in now stays; the rest shows what's said now.
+  // Its name: Enter, or leaving it, keeps what's typed; Escape, the name it had.
+  let named = '';
+  nameField.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') nameField.blur();
+    else if (event.key === 'Escape') {
+      nameField.value = named;
+      nameField.blur();
+    } else return;
+    event.preventDefault();
+  });
+  nameField.addEventListener('blur', () => {
+    const name = nameField.value.replace(/\s+/g, ' ').trim();
+    if (!what || name === '' || name === named) return void (nameField.value = named);
+    mixer.rename(what.kind === 'object' ? what.object.id : what.mix.id, name, { was: named }).catch(failed);
+  });
+
+  /** Where a block is, as its row says it. */
+  const WHERE = { center: 'Center', top: 'Above', bottom: 'Below', panel: 'Panel', menu: 'Closed' };
+
+  /** Its name, as it is now, unless it's being typed. */
+  function name(text) {
+    if (document.activeElement !== nameField) {
+      named = text;
+      if (nameField.value !== text) nameField.value = text;
+    }
+    nameField.setAttribute('aria-label', `${text}: rename`);
+  }
+
+  /** Draws an object: everything but what's said, which stays as it's typed. */
+  function drawObject(object) {
+    const draft = object.draft === true;
+    name(object.name);
+    document.getElementById('instructions-label').textContent = 'How agents work on it';
+    document.getElementById('instructions').placeholder = 'What Claude should know, and do, working on it.';
+
+    // Its type (building it), or, a draft, Make into…; and the mix it's in (moving it).
+    const facts = [];
+    if (draft) facts.push(act('Draft · Make into…', (at) => mixer.changeType(object.id, { at }).catch(failed)));
+    else {
+      const type = act(`${object.icon}  ${object.typeName}`, () => mixer.editType());
+      type.title = `Edit the type ${object.typeName}`;
+      facts.push(type);
+      const mix = object.path[object.path.length - 1];
+      if (mix) {
+        facts.push(el('span', 'sep', '·'));
+        const into = act(`in ${mix.name}`, (at) => mixer.move(object.id, { at }).catch(failed));
+        into.title = `In ${object.path.map((one) => one.name).join(' › ')}: move it`;
+        facts.push(into);
+      }
+    }
+    document.getElementById('facts').replaceChildren(...facts);
+
+    // Its blocks, in the order it places them, but those shown in every panel: each where it is, and shown, hidden,
+    // opened, or added.
+    const hidden = new Set(seen.hidden ?? []);
+    const order = ['center', 'top', 'bottom', 'panel', 'menu'];
+    const blocks = Object.values(object.blocks)
+      .filter((one) => !one.everywhere)
+      .sort((a, b) => order.indexOf(a.place) - order.indexOf(b.place));
+    const rows = blocks.map((one) => {
+      const row = el('div', 'row');
+      const off = hidden.has(one.key);
+      row.classList.toggle('off', off || one.place === 'menu');
+      row.append(el('span', 'icon', one.icon), el('span', 'what', one.typeName));
+      const unused = one.hidden && off;
+      row.append(el('span', 'where quiet', unused ? 'Not used' : WHERE[one.place] ?? one.place));
+      if (unused) row.append(act('Add', () => mixer.show(one.key)));
+      else if (one.place === 'top' || one.place === 'bottom') row.append(act(off ? 'Show' : 'Hide', () => mixer.show(one.key, off)));
+      else if (one.place === 'panel' || one.place === 'menu') row.append(act('Open', () => mixer.show(one.key)));
+      if (one.own && one.place !== 'center') row.append(act('Remove…', (at) => mixer.removeBlock(one.key, { at })));
+      return row;
+    });
+    document.getElementById('blocks').replaceChildren(...rows);
+    show('blocks-section', rows.length > 0);
+
+    // Pinned to the desktop of each mix it's in, the nearest first.
+    const pins = [...object.path].reverse().map((mix) => {
+      const row = el('label', 'row pin');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = mix.pinned;
+      box.addEventListener('change', () => mixer.pin(object.id, mix.id, box.checked).catch(failed));
+      row.append(box, el('span', 'what', mix.name));
+      return row;
+    });
+    document.getElementById('pins').replaceChildren(...pins);
+    show('pins-section', pins.length > 0);
+
+    document.getElementById('times').textContent = `Made ${when(object.created)} · Changed ${when(object.changed)}`;
+    show('times-section', true);
+
+    const actions = [];
+    if (!draft) actions.push(act('Change type…', (at) => mixer.changeType(object.id, { at }).catch(failed)));
+    actions.push(el('span', 'spacer'), act('Move to Trash', () => mixer.delete(object.id).catch(failed), 'danger'));
+    document.getElementById('actions').replaceChildren(...actions);
+  }
+
+  /** Draws a mix: its name, the mix it's in (moving it), New mix, and Move to Trash; the root's, neither moved nor trashed. */
+  function drawMix(mix) {
+    const root = mix.in === null;
+    name(mix.name);
+    document.getElementById('instructions-label').textContent = 'How agents work in it';
+    document.getElementById('instructions').placeholder = 'What Claude should know, and do, working in it.';
+    const facts = [];
+    // The mixes it's in, from the root: the last, the one it's right in.
+    const parent = mix.path[mix.path.length - 1];
+    if (root) facts.push(el('span', 'quiet', 'The whole space: every mix is in it'));
+    else if (parent) {
+      const into = act(`in ${parent.name}`, (at) => mixer.move(mix.id, { at }).catch(failed));
+      into.title = `In ${mix.path.map((one) => one.name).join(' › ')}: move it`;
+      facts.push(into);
+    }
+    document.getElementById('facts').replaceChildren(...facts);
+    show('blocks-section', false);
+    show('pins-section', false);
+    show('times-section', false);
+    const actions = [act('New mix', () => mixer.makeMix(mix.id).catch(failed))];
+    if (!root) actions.push(el('span', 'spacer'), act('Move to Trash', () => mixer.delete(mix.id).catch(failed), 'danger'));
+    document.getElementById('actions').replaceChildren(...actions);
+  }
+
+  /** When something happened: today, its time; this year, its day; before, its year too. */
+  function when(at) {
+    const date = new Date(at);
+    const now = new Date();
+    if (date.toDateString() === now.toDateString()) return `today ${date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+    return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  }
+
+  mixer.onChange((given) => {
+    seen = given;
+    // An object's block tells of its object; drawn on no object, of the mix open beside it; else of nothing.
+    const was = what;
+    const now = seen.object ? { kind: 'object', object: seen.object } : seen.open?.kind === 'mix' ? { kind: 'mix', mix: seen.open } : null;
+    const other = !was || !now || was.kind !== now.kind || (was.kind === 'mix' ? was.mix.id !== now.mix.id : was.object.id !== now.object.id);
+    // What's typed of the one before is saved of it, before it tells of another.
+    if (other) for (const area of areas) void timers.get(area.id)?.run();
+    what = now;
+    show('empty', !what);
+    for (const section of document.querySelectorAll('main > section')) section.hidden = !what;
+    if (!what) return;
+    let said;
+    if (what.kind === 'object') {
+      drawObject(what.object);
+      said = seen.data?.value ?? {};
+    } else {
+      drawMix(what.mix);
+      if (other || saidAt === null || (what.mix.changed !== null && what.mix.changed > saidAt)) saidAt = what.mix.changed;
+      said = { about: what.mix.about, instructions: what.mix.instructions };
+    }
+    // What's typed in now stays, unless it's another it tells of; the rest shows what's said now.
     for (const area of areas) {
-      if (document.activeElement === area || timers.has(area.id)) continue;
-      const text = typeof value[area.dataset.field] === 'string' ? value[area.dataset.field] : '';
+      if (!other && (document.activeElement === area || timers.has(area.id))) continue;
+      const text = typeof said[area.dataset.field] === 'string' ? said[area.dataset.field] : '';
       if (area.value !== text) area.value = text;
     }
     // Opened in its own window, it's there to be typed in.
