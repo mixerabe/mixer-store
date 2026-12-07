@@ -1,0 +1,606 @@
+<!doctype html>
+<html>
+<head>
+<style>
+  [hidden] { display: none !important; }
+  /* Surfaces over the page (menus, the bar): opaque, light or dark as its ink says (set below). */
+  :root { --surface: #fff; --surface-ink: #1d1d1f; --accent: #0a64d8; --faint: color-mix(in srgb, var(--mixer-ink) 45%, transparent); }
+  :root.dark { --surface: #2c2c2e; --surface-ink: #f2f2f7; --accent: #4c9bff; }
+  body { overflow-y: auto; font-size: 15px; line-height: 1.6; }
+  /* Headings in a serif, as a Claude doc's are; words in the system's sans. */
+  :root { --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif; }
+  /* One column, 720px of text at most, with room at its side for each block's handle, and below for the bar. */
+  #note { box-sizing: border-box; width: min(100%, 720px + 2 * 64px); margin: 0 auto; padding: 36px 64px calc(var(--mixer-bar, 0px) + 112px); }
+  @media (max-width: 560px) { #note { padding-left: 36px; padding-right: 20px; } }
+  #state { margin: 0 0 16px; font-size: 13px; color: #c62828; overflow-wrap: anywhere; }
+  #unsaved { position: fixed; right: 14px; bottom: calc(var(--mixer-bar, 0px) + 14px); z-index: 20; margin: 0; padding: 3px 9px; font-size: 12px; color: #c62828; background: color-mix(in srgb, #c62828 10%, var(--surface)); border-radius: 6px; }
+  #page { position: relative; }
+
+  /* ProseMirror's own. */
+  .ProseMirror { font-family: var(--text-font, inherit); }
+  .ProseMirror { position: relative; min-height: 50vh; outline: none; word-wrap: break-word; white-space: pre-wrap; white-space: break-spaces; font-variant-ligatures: none; font-feature-settings: "liga" 0; caret-color: var(--mixer-ink); }
+  .ProseMirror pre { white-space: pre-wrap; }
+  .ProseMirror li { position: relative; }
+  .ProseMirror-hideselection *::selection { background: transparent; }
+  .ProseMirror-hideselection { caret-color: transparent; }
+  .ProseMirror [draggable][contenteditable=false] { user-select: text; }
+  .ProseMirror-selectednode { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; border-radius: 4px; }
+  li.ProseMirror-selectednode { outline: none; }
+  li.ProseMirror-selectednode::after { content: ""; position: absolute; left: -28px; right: -4px; top: -2px; bottom: -2px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
+  img.ProseMirror-separator { display: inline !important; border: none !important; margin: 0 !important; }
+  .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
+  .ProseMirror-gapcursor::after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--mixer-ink); animation: blink 1.1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+  .ProseMirror ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+
+  /* Blocks. */
+  .ProseMirror > * { margin-top: 2px; margin-bottom: 2px; }
+  .ProseMirror p { margin: 0; padding: 3px 0; }
+  .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { margin: 0; padding: 3px 0; font-family: var(--headings-font, var(--serif)); font-weight: 400; letter-spacing: -0.005em; }
+  .ProseMirror h1 { margin-top: 28px; font-size: 32px; line-height: 1.2; letter-spacing: -0.015em; }
+  .ProseMirror h2 { margin-top: 26px; font-size: 23px; line-height: 1.3; }
+  .ProseMirror h3 { margin-top: 18px; font-size: 19px; line-height: 1.35; }
+  .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { margin-top: 12px; font-size: 16px; font-weight: 600; }
+  .ProseMirror > :first-child { margin-top: 0; }
+  .ProseMirror ul, .ProseMirror ol { margin: 0; padding-left: 26px; }
+  .ProseMirror li > .item > p { padding: 2px 0; }
+  .ProseMirror li::marker { color: color-mix(in srgb, var(--mixer-ink) 70%, transparent); }
+  /* A checklist's item: its box where the bullet was. */
+  .ProseMirror li.task { list-style: none; }
+  .tick { position: absolute; left: -25px; top: 4px; display: grid; place-items: center; width: 20px; height: 20px; }
+  .tick input { appearance: none; display: grid; place-items: center; width: 15px; height: 15px; margin: 0; background: transparent; border: 1.5px solid color-mix(in srgb, var(--mixer-ink) 45%, transparent); border-radius: 4px; cursor: pointer; }
+  .tick input:checked { background: var(--accent); border-color: var(--accent); }
+  .tick input:checked::after { content: ""; width: 9px; height: 9px; background: #fff; clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 24%, 86% 10%, 38% 72%); }
+  li.done > .item > p { color: color-mix(in srgb, var(--mixer-ink) 48%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--mixer-ink) 35%, transparent); }
+  .ProseMirror blockquote { margin: 6px 0; padding: 0 0 0 14px; border-left: 2px solid color-mix(in srgb, var(--mixer-ink) 30%, transparent); }
+  /* A callout, in its kind's tone. */
+  .callout { --tone: #2f7fe0; display: flex; gap: 8px; margin: 6px 0; padding: 6px 8px 6px 12px; background: color-mix(in srgb, var(--tone) 8%, transparent); border-radius: 8px; }
+  .callout[data-kind="tip"] { --tone: #2f9e44; }
+  .callout[data-kind="warning"] { --tone: #d48a00; }
+  .callout-icon { flex: none; display: grid; place-items: center; width: 18px; height: 30px; color: var(--tone); cursor: pointer; }
+  .callout-body { flex: 1; min-width: 0; }
+  .callout-close { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin-top: 2px; padding: 0; color: color-mix(in srgb, var(--mixer-ink) 45%, transparent); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .callout-close:hover { color: var(--mixer-ink); background: var(--mixer-fill); }
+  /* A dropdown: its arrow, what it says, and, open, what it holds. */
+  .details { display: flex; gap: 2px; margin: 2px 0; }
+  .details-arrow { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: 3px 0 0 -4px; padding: 0; color: color-mix(in srgb, var(--mixer-ink) 60%, transparent); background: none; border: 0; border-radius: 5px; cursor: pointer; }
+  .details-arrow:hover { background: var(--mixer-fill); }
+  .details-arrow svg { transition: transform 120ms ease; }
+  .details.open > .details-arrow svg { transform: rotate(90deg); }
+  .details-body { flex: 1; min-width: 0; }
+  .details:not(.open) > .details-body > :not(:first-child) { display: none; }
+  .ProseMirror .summary { padding: 3px 0; }
+  /* Code, on a panel; HTML kept as it's written, faint, dashed round. */
+  .ProseMirror pre { margin: 8px 0; padding: 12px 16px; font: 13.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); border-radius: 8px; overflow-x: auto; tab-size: 4; }
+  /* A code block: its language and a copy button above its code, and ⋯ at its side as the pointer's on it. */
+  .code { position: relative; margin: 8px 0; background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); border-radius: 8px; }
+  .code > pre { margin: 0; padding: 2px 14px 12px; background: none; border-radius: 0; }
+  .code-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0 10px; }
+  .code-language { padding: 1px 4px; font: 12px system-ui, sans-serif; color: color-mix(in srgb, var(--mixer-ink) 50%, transparent); background: none; border: 0; border-radius: 4px; cursor: pointer; }
+  .code-language:hover { color: var(--mixer-ink); background: var(--mixer-fill); }
+  .code-copy, .code-more { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: color-mix(in srgb, var(--mixer-ink) 50%, transparent); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .code-copy:hover, .code-more:hover { color: var(--mixer-ink); background: var(--mixer-fill); }
+  .code-more { position: absolute; top: 4px; left: calc(100% + 8px); background: var(--surface); border: 1px solid var(--mixer-line); opacity: 0; transition: opacity 120ms; }
+  .code:hover > .code-more, .code-more:focus-visible { opacity: 1; }
+  .ProseMirror pre.html { padding: 8px 12px; color: color-mix(in srgb, var(--mixer-ink) 55%, transparent); background: transparent; border: 1px dashed var(--mixer-line); }
+  .ProseMirror code { padding: 2px 5px; font: .87em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--mixer-fill); border-radius: 5px; }
+  .ProseMirror pre code { padding: 0; font: inherit; background: none; }
+  .ProseMirror hr { height: 0; margin: 14px 0; border: 0; border-top: 1px solid var(--mixer-line); }
+  .ProseMirror hr.ProseMirror-selectednode { outline-offset: 6px; }
+  .ProseMirror a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 3px; cursor: pointer; }
+  .ProseMirror a:hover { text-decoration-color: currentColor; }
+  .ProseMirror a[href^="mixer:"] { text-decoration: none; padding: 0 2px; background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 4px; }
+  .ProseMirror s { color: color-mix(in srgb, var(--mixer-ink) 60%, transparent); }
+  .ProseMirror span.html { font: .82em ui-monospace, SFMono-Regular, Menlo, monospace; color: color-mix(in srgb, var(--mixer-ink) 50%, transparent); }
+  /* A table: its lines, its first row on a panel; sideways, it scrolls. */
+  .ProseMirror .table { margin: 10px 0 24px; overflow-x: auto; }
+  .ProseMirror table { border-collapse: collapse; }
+  .ProseMirror td, .ProseMirror th { position: relative; min-width: 48px; padding: 5px 10px; text-align: left; vertical-align: top; border: 1px solid color-mix(in srgb, var(--mixer-ink) 10%, transparent); box-sizing: border-box; }
+  .ProseMirror th { font-weight: 400; color: color-mix(in srgb, var(--mixer-ink) 55%, transparent); background: color-mix(in srgb, var(--mixer-ink) 4%, transparent); }
+  .ProseMirror td > p, .ProseMirror th > p { padding: 0; }
+  .ProseMirror .selectedCell::after { content: ""; position: absolute; inset: 0; z-index: 2; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
+  /* Pictures and videos: as wide as the page at most. */
+  .media { display: inline-block; max-width: 100%; vertical-align: bottom; border-radius: 8px; }
+  .media img, .media video { display: block; max-width: 100%; max-height: 75vh; border-radius: 8px; }
+  .media.selected { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  /* A line holding a picture alone, chosen (by its handle): the picture outlined, not the line. */
+  .ProseMirror p.ProseMirror-selectednode:has(> .media:only-child) { outline: none; }
+  .ProseMirror p.ProseMirror-selectednode > .media { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  .media-missing { display: inline-block; padding: 10px 14px; font-size: 13px; color: var(--faint); border: 1px dashed var(--mixer-line); border-radius: 8px; }
+  /* A date. */
+  time.date { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: .9em; background: color-mix(in srgb, var(--mixer-ink) 7%, transparent); border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  time.date svg { width: 13px; height: 13px; opacity: .7; }
+  time.date:hover { background: color-mix(in srgb, var(--mixer-ink) 13%, transparent); }
+  /* The calendar a date's chosen on. */
+  .calendar { position: fixed; z-index: 40; padding: 8px 10px 10px; font: 13px system-ui, sans-serif; color: var(--surface-ink); background: var(--surface); border: 1px solid color-mix(in srgb, var(--surface-ink) 12%, transparent); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .08); }
+  .calendar-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-weight: 600; }
+  .calendar-step { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .calendar-step:hover, .calendar-day:hover { background: color-mix(in srgb, var(--surface-ink) 9%, transparent); }
+  .calendar-days { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; }
+  .calendar-name { display: grid; place-items: center; height: 24px; font-size: 11px; color: color-mix(in srgb, var(--surface-ink) 50%, transparent); }
+  .calendar-day { height: 28px; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .calendar-day.other { color: color-mix(in srgb, var(--surface-ink) 35%, transparent); }
+  .calendar-day.today { font-weight: 700; }
+  .calendar-day.chosen { color: var(--surface); background: var(--surface-ink); }
+  /* What an empty line says. */
+  .ProseMirror .empty::before { content: attr(data-hint); float: left; height: 0; color: color-mix(in srgb, var(--mixer-ink) 32%, transparent); pointer-events: none; }
+
+  /* A table's, a picture's, or a video's handle. */
+  .handle { position: absolute; z-index: 5; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; color: color-mix(in srgb, var(--mixer-ink) 38%, transparent); background: transparent; border: 0; border-radius: 5px; cursor: grab; }
+  .handle:hover { color: color-mix(in srgb, var(--mixer-ink) 75%, transparent); background: var(--mixer-fill); }
+  /* A table's controls: ⋯, its row's and column's handles, and the bars adding one. */
+  .table-more { position: absolute; z-index: 5; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: color-mix(in srgb, var(--mixer-ink) 60%, transparent); background: var(--surface); border: 1px solid var(--mixer-line); border-radius: 7px; cursor: pointer; }
+  .table-more:hover { color: var(--mixer-ink); }
+  .table-pill { position: absolute; z-index: 6; padding: 0; background: var(--surface); border: 1px solid color-mix(in srgb, var(--mixer-ink) 28%, transparent); border-radius: 5px; cursor: pointer; }
+  .table-pill.column { width: 24px; height: 10px; }
+  .table-pill.row { width: 10px; height: 24px; }
+  .table-pill:hover { background: var(--accent); border-color: var(--accent); }
+  .table-add { position: absolute; z-index: 5; display: grid; place-items: center; padding: 0; color: color-mix(in srgb, var(--mixer-ink) 45%, transparent); background: color-mix(in srgb, var(--mixer-ink) 5%, transparent); border: 0; border-radius: 5px; cursor: pointer; }
+  .table-add.column { width: 20px; }
+  .table-add.row { height: 20px; }
+  .table-add:hover { color: var(--mixer-ink); background: color-mix(in srgb, var(--mixer-ink) 10%, transparent); }
+
+  /* A menu: `/`'s, a block's, a table's, the bar's. */
+  .menu { position: fixed; z-index: 40; box-sizing: border-box; min-width: 220px; max-height: min(440px, 62vh); padding: 4px; overflow-y: auto; font-size: 13.5px; color: var(--surface-ink); background: var(--surface); border: 1px solid color-mix(in srgb, var(--surface-ink) 12%, transparent); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .08); }
+  .menu-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 4px 8px; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: 7px; cursor: pointer; }
+  .menu-item.current { background: color-mix(in srgb, var(--surface-ink) 9%, transparent); }
+  .menu-item.danger { color: #d70015; }
+  .menu-icon { flex: none; display: grid; place-items: center; width: 18px; height: 20px; color: color-mix(in srgb, var(--surface-ink) 70%, transparent); }
+  .menu-item.danger .menu-icon { color: inherit; }
+  .menu-label { flex: 1; }
+  .menu-tick { color: var(--accent); }
+  .menu-hint, .menu-more { color: color-mix(in srgb, var(--surface-ink) 50%, transparent); }
+  .menu-more { font-size: 15px; line-height: 1; }
+  .menu-heading { padding: 3px 8px 1px; font-size: 12px; color: color-mix(in srgb, var(--surface-ink) 55%, transparent); }
+  .menu-line { margin: 4px 8px; border: 0; border-top: 1px solid color-mix(in srgb, var(--surface-ink) 12%, transparent); }
+  .glyph { font: 600 13px/1 system-ui; letter-spacing: -.02em; }
+  .glyph sub { font-size: 9px; vertical-align: -1px; }
+  .glyph .small { font-size: 11px; }
+
+  /* The bar, at the foot of the page. */
+  .bar { position: fixed; left: 50%; bottom: calc(var(--mixer-bar, 0px) + 16px); z-index: 30; display: flex; align-items: center; gap: 2px; padding: 5px; color: var(--surface-ink); background: var(--surface); border: 1px solid color-mix(in srgb, var(--surface-ink) 12%, transparent); border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12), 0 1px 4px rgba(0, 0, 0, .06); transform: translateX(-50%); }
+  .bar-button { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; color: color-mix(in srgb, var(--surface-ink) 75%, transparent); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+  .bar-button:hover { color: var(--surface-ink); background: color-mix(in srgb, var(--surface-ink) 9%, transparent); }
+  .bar-line { width: 1px; height: 18px; margin: 0 4px; background: color-mix(in srgb, var(--surface-ink) 14%, transparent); }
+</style>
+</head>
+<body>
+<main id="note">
+  <p id="state" role="alert" hidden></p>
+  <div id="page" hidden></div>
+  <p id="unsaved" role="status" hidden></p>
+</main>
+<script>
+  // A Doc block: its object's page, of blocks, as Notion's is (page.js), kept as a Markdown file of its block's folder
+  // (its data's `file`, `Pitch.md`), where Claude reads and changes it too, and the pictures and videos it shows, files of
+  // its folder too (its data's `media`). It names its object, while it's Untitled, after what's first written. What its
+  // page mentions is what its object links to through it (its actions.js, `fileChanged`).
+  const column = document.getElementById('note');
+  const state = document.getElementById('state');
+  const pageBox = document.getElementById('page');
+  const unsavedSaid = document.getElementById('unsaved');
+
+  // Its surfaces (menus, the bar) dark when its ink is light.
+  {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--mixer-ink)';
+    document.body.append(probe);
+    const [r, g, b] = (getComputedStyle(probe).color.match(/[\d.]+/g) ?? ['0', '0', '0']).map(Number);
+    probe.remove();
+    document.documentElement.classList.toggle('dark', 0.2126 * r + 0.7152 * g + 0.0722 * b > 140);
+  }
+
+  /** The page (page.js), once it's loaded, and what made it. */
+  let page = null;
+  let made = null;
+  /** Its block as it was last seen, and how many times it's been seen. */
+  let seen = null;
+  let seens = 0;
+  /** Its data as last seen. */
+  let data = {};
+  /** Its text as kept, as last drawn or kept here, '' for none; null before it's seen, or its text too large to show. */
+  let source = null;
+  /** The text it has, as drawn, seen, or kept here, so seeing it so again draws nothing; undefined before it's seen. */
+  let drawn;
+  /** The page as drawn, or kept: what's written since differs from it. */
+  let base = null;
+  /** The texts kept from here that it may yet be seen with, oldest first. */
+  let mine = [];
+  /** How many times it's been drawn: drawn anew, what was being kept before is let go. */
+  let drawing = 0;
+  /** Whether it had no text as it was drawn: what's first written names its object, while it's Untitled. */
+  let fresh = false;
+  /**
+   * The files of its block's seen this time, by name, each where it's shown from: those its data named, and those sent
+   * from here (as they were chosen, to show at once). A picture taken off the page, then put back (undone), is its again.
+   */
+  const known = new Map();
+  const unfocused = () => !document.activeElement || document.activeElement === document.body;
+  /** Whether it's what its object opens to (its center, or its own window), which has the keyboard first. */
+  const leads = () => seen?.where === 'center' || seen?.where === 'window';
+
+  let quieting = 0;
+  /** Says, above it all, what went wrong; `brief`, for a moment. */
+  function problem(error, what = '', brief = false) {
+    clearTimeout(quieting);
+    state.hidden = false;
+    const why = error instanceof Error ? error.message : String(error);
+    state.textContent = what ? `${what}: ${why}` : why;
+    state.title = state.textContent;
+    if (brief) quieting = setTimeout(quiet, 6000);
+  }
+  function quiet() {
+    state.hidden = true;
+    state.textContent = '';
+  }
+
+  /** The page's text now, written once for each of its versions. */
+  let read = { doc: null, text: '' };
+  function textNow() {
+    const doc = page.state.doc;
+    if (read.doc !== doc) read = { doc, text: made.serialize(doc) };
+    return read.text;
+  }
+
+  /** The name of its file, as its data says it: none before anything's written. */
+  const fileOf = (of) => (typeof of?.file?.$file === 'string' ? of.file.$file : null);
+  /** Its text, as its file says it: '' with none; null, too large to be given here (over 1 MB). */
+  const textOf = (one) => {
+    const named = one.files?.[fileOf(one.data) ?? ''];
+    if (!named) return '';
+    return named.text ?? null;
+  };
+  let large = null;
+  /** A file's name, but for its extension, from a page's name: one line, with no folder in it, never hidden. */
+  const stemOf = (name) => name.replace(/[/\\]/g, '-').replace(/^\.+/, '').trim().slice(0, 190) || 'Untitled';
+  /** The name a text gives: its first words. */
+  const titleOf = (text) => made.titleOf(made.parse(text));
+
+  /** What's waiting for the page to be seen as it says. */
+  const waiting = new Set();
+  function seenSo(test, most) {
+    return new Promise((resolve) => {
+      if (seen && test(seen)) return resolve();
+      const one = {
+        test,
+        go: () => {
+          clearTimeout(late);
+          waiting.delete(one);
+          resolve();
+        },
+      };
+      const late = setTimeout(one.go, most);
+      waiting.add(one);
+    });
+  }
+
+  // It's drawn as it's seen (`mixer.onChange`), once its page is loaded.
+  function seenNow(now) {
+    seen = now;
+    seens += 1;
+    data = now.data ?? {};
+    if (!keeping && want === null) fonts = { ...fontsOf(data) };
+    drawFonts();
+    let more = false;
+    for (const [name, file] of Object.entries(now.files ?? {})) {
+      if (known.get(name)?.startsWith('blob:') || known.get(name) === file.url) continue;
+      more = true;
+      known.set(name, file.url);
+    }
+    if (more) made.filesChanged();
+    for (const one of [...waiting]) if (one.test(now)) one.go();
+    const text = textOf(now);
+    if (text === null) {
+      const name = fileOf(data);
+      if (large !== name) tooLarge(name);
+      return;
+    }
+    if (large !== null) {
+      large = null;
+      drawn = undefined;
+    }
+    if (text === drawn) return;
+    const at = mine.indexOf(text);
+    if (at !== -1) {
+      // Text kept from here is what's shown already.
+      mine = mine.slice(at);
+      drawn = text;
+    } else if (dirty() || keeping || want !== null) {
+      // Another's text, come while something's written and not yet kept: what's written stays, kept over it.
+      source = drawn = text;
+      foreign = true;
+      saying();
+    } else draw(text, drawn === undefined);
+  }
+
+  /** Lets go of what was being written and kept: it's drawn anew. */
+  function anew() {
+    drawing += 1;
+    quiet();
+    clearTimeout(timer);
+    clearTimeout(again);
+    timer = 0;
+    want = null;
+    unkept = '';
+    warned = false;
+    foreign = false;
+    mine = [];
+    large = null;
+  }
+  /** Draws its text, `opened` as it opens (nothing to undo yet): from elsewhere, only what changed, the caret staying. */
+  function draw(text, opened = false) {
+    anew();
+    source = drawn = text;
+    fresh = !text.trim();
+    pageBox.hidden = false;
+    if (opened) page.updateState(made.stateOf(made.parse(text)));
+    else made.replaceDoc(page, made.parse(text));
+    base = page.state.doc;
+    if (opened && fresh && leads() && unfocused()) page.focus();
+    saying();
+  }
+  function tooLarge(name) {
+    anew();
+    source = null;
+    drawn = undefined;
+    large = name;
+    pageBox.hidden = true;
+    saying();
+    problem(`${name} is too large to show here: change it in another app, in ${seen?.folder ?? 'its folder'}`);
+  }
+
+  // Writing. What's written is kept as its file, most of a second after typing stops, and at once when a box is ticked,
+  // a file's put in, the page, or the view, is left, or on Escape or ⌘S. The file is written as the page says it, so
+  // one written otherwise (by Claude) is written the page's way once it's changed here, never only for being opened.
+  let want = null;
+  let keeping = false;
+  let unkept = '';
+  let warned = false;
+  let timer = 0;
+  let again = 0;
+  let foreign = false;
+  /** Whether what's written differs from what's kept, or on its way. */
+  const dirty = () => page !== null && source !== null && page.state.doc !== base && textNow() !== (want ?? source);
+  /** The name its first words give it, written while it had no text and it's Untitled (or named after them as kept). */
+  function titled(text) {
+    if (!fresh || ![titleOf(source ?? ''), 'Untitled', ''].includes(seen?.object.name ?? '')) return null;
+    return titleOf(text) || null;
+  }
+  /** The files its page shows that are its block's (held already, or sent from here), each `{ $file }`. */
+  function mediaOf(text) {
+    return made.filesOf(made.parse(text)).filter((name) => known.has(name)).map((name) => ({ $file: name }));
+  }
+  // Its fonts: its page's own (`fonts` in its data), chosen here or elsewhere; or as its type gives them (its options).
+  let fonts = {};
+  const FONT_FIRST = { headings: 'serif', text: 'sans' };
+  const fontsOf = (of) => (of?.fonts && typeof of.fonts === 'object' ? of.fonts : {});
+  const sameFonts = (one, other) => one.headings === other.headings && one.text === other.text;
+  /** The font its headings, or its text, are in. */
+  function fontOf(which) {
+    const known = (id) => (made?.FONTS[id] ? id : null);
+    return known(fonts[which]) ?? known(seen?.options?.[which]) ?? FONT_FIRST[which];
+  }
+  function drawFonts() {
+    if (!made) return;
+    for (const which of ['headings', 'text']) document.documentElement.style.setProperty(`--${which}-font`, made.FONTS[fontOf(which)].stack);
+  }
+  /** A font chosen for its page: drawn, and kept, with what's written. */
+  function setFont(which, font) {
+    fonts = { ...fonts, [which]: font };
+    drawFonts();
+    keepText(textNow());
+  }
+
+  /** Keeps text as its file, one at a time, the latest last. */
+  async function keepText(text) {
+    if (source === null) return;
+    want = text;
+    clearTimeout(again);
+    if (keeping) return;
+    keeping = true;
+    let round = drawing;
+    let sending = null;
+    let retried = false;
+    try {
+      while (want !== null) {
+        if (round !== drawing) (round = drawing), (retried = false);
+        sending = want;
+        want = null;
+        const media = mediaOf(sending);
+        const held = Array.isArray(data.media) ? data.media.map((one) => one.$file).join('\n') : '';
+        const chosen = { ...fonts };
+        const fontsKept = sameFonts(chosen, fontsOf(data));
+        if (sending === source && media.map((one) => one.$file).join('\n') === held && fontsKept) continue;
+        // Nothing written, and no file yet: a font chosen is kept alone, the file named as it's first written.
+        const empty = !source && !sending.trim();
+        if (empty && fontsKept) continue;
+        const name = titled(sending);
+        const at = seens;
+        foreign = false;
+        mine.push(sending);
+        // Named as it's first written, after its first words, or its object's name; never renamed after.
+        const file = fileOf(data) ?? (empty ? null : `${stemOf(titleOf(sending) || seen.object.name)}.md`);
+        try {
+          await mixer.set(
+            { ...(file ? { file: { $file: file } } : {}), ...(media.length ? { media } : {}), ...(Object.keys(chosen).length ? { fonts: chosen } : {}) },
+            file ? { files: { [file]: sending } } : {},
+          );
+        } catch (error) {
+          if (round !== drawing) continue;
+          if (retried) throw error;
+          retried = true;
+          await seenSo(() => seens > at, 1000);
+          if (want === null) want = sending;
+          continue;
+        }
+        retried = false;
+        if (round !== drawing) continue;
+        if (foreign) {
+          if (want === null) want = sending;
+          continue;
+        }
+        source = drawn = sending;
+        if (made.serialize(page.state.doc) === sending) base = page.state.doc;
+        if (name && name !== seen.object.name) await renamed(name);
+      }
+      unkept = '';
+      if (warned) quiet();
+      warned = false;
+    } catch (error) {
+      unkept = error instanceof Error ? error.message : String(error);
+      if (want === null) want = sending;
+      again = setTimeout(() => want !== null && !keeping && keepText(want), 4000);
+    } finally {
+      keeping = false;
+      saying();
+    }
+  }
+  async function renamed(name) {
+    const before = seen.object.name;
+    try {
+      await mixer.rename(seen.object.id, name, { was: before });
+    } catch {
+      return;
+    }
+    await seenSo((now) => now.object.name !== before, 2000);
+  }
+  /** Keeps what's written soon, or, `now`, at once. */
+  function soon(now = false) {
+    clearTimeout(timer);
+    timer = 0;
+    if (page === null || source === null) return;
+    if (now || !dirty()) {
+      if (dirty() || (want !== null && !keeping)) keepText(textNow());
+      return saying();
+    }
+    timer = setTimeout(() => {
+      timer = 0;
+      keepText(textNow());
+    }, 500);
+  }
+  function saying() {
+    unsavedSaid.textContent = unkept ? 'Not saved' : '';
+    unsavedSaid.title = unkept ? `${unkept}. Keep typing, or press ⌘S, to try again.` : '';
+    unsavedSaid.hidden = !unkept;
+  }
+  /** Hears each change to the page: what's written here is kept (at once for a box ticked). */
+  function changed(tr) {
+    if (!tr.docChanged || made.isRemote(tr)) return;
+    soon(made.isTick(tr));
+  }
+
+  addEventListener('blur', () => soon(true));
+  addEventListener('pagehide', () => soon(true));
+  addEventListener('focusout', (event) => page && event.target === page.dom && soon(true));
+  addEventListener('keydown', (event) => {
+    if (event.key === 's' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      soon(true);
+      return;
+    }
+    if (source === null) return;
+    // Escape closes the window: it waits till what's written is kept (a moment), then goes on to the window.
+    if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && (dirty() || keeping || want !== null) && !(unkept && warned)) {
+      event.preventDefault();
+      soon(true);
+      const started = Date.now();
+      const after = () => {
+        if (keeping && Date.now() - started < 4000) return setTimeout(after, 30);
+        if (keeping || (want === null && !unkept)) return document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        warned = true;
+        problem(`${unkept || 'It wasn’t kept'}. Press Escape again to close without saving it`, 'Couldn’t save what’s written');
+        state.scrollIntoView({ block: 'nearest' });
+      };
+      setTimeout(after, 30);
+    }
+  });
+
+  /** Whether what's typed, or pasted, with the page not having the keyboard, is the page's: nothing else has it. */
+  const loose = () =>
+    page !== null && source !== null && !page.hasFocus() && !document.activeElement?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+  // A letter typed on it, with nothing else taking the key, is written at its end.
+  addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || [...event.key].length !== 1 || event.key === ' ' || !loose()) return;
+    event.preventDefault();
+    made.writeAtEnd(page, event.key);
+  });
+  // Tapped below what's written, the page has the keyboard, at its end.
+  addEventListener('pointerdown', (event) => {
+    if (page === null || source === null || event.button !== 0) return;
+    if (![document.documentElement, document.body, column].includes(event.target)) return;
+    if (event.clientY < page.dom.getBoundingClientRect().bottom) return;
+    event.preventDefault();
+    made.writeAtEnd(page, '');
+  });
+  addEventListener('focus', (event) => {
+    if (event.target !== window) return;
+    setTimeout(() => page && source !== null && !textNow().trim() && unfocused() && page.focus());
+  });
+  // A file dropped beside the page isn't opened by the browser in Mixer's place.
+  addEventListener('dragover', (event) => {
+    if (![...(event.dataTransfer?.types ?? [])].includes('Files') || page?.dom.contains(event.target)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+  });
+  addEventListener('drop', (event) => {
+    if ([...(event.dataTransfer?.types ?? [])].includes('Files') && !page?.dom.contains(event.target)) event.preventDefault();
+  });
+
+  /** Opens a link to the web in a new tab, as the shell opens one clicked in a view. */
+  function openWeb(href) {
+    const anchor = document.createElement('a');
+    Object.assign(anchor, { href, target: '_blank', rel: 'noopener noreferrer' });
+    anchor.hidden = true;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+  /** Files chosen, pictures and videos. */
+  function pick() {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      input.accept = 'image/*,video/*';
+      input.addEventListener('change', () => resolve([...(input.files ?? [])]));
+      input.addEventListener('cancel', () => resolve([]));
+      input.click();
+    });
+  }
+  /** Where a file of its block's is shown from: as it was chosen, sent from here; its block's, as Mixer gives it; none, it's not its. */
+  function urlOf(name) {
+    return known.get(name) ?? null;
+  }
+  async function upload(file) {
+    const sent = await mixer.upload(file);
+    known.set(sent.$file, URL.createObjectURL(file));
+    return sent;
+  }
+
+  import('./page.js').then(
+    (loaded) => {
+      made = loaded;
+      page = made.makePage({
+        parent: pageBox,
+        changed,
+        given: {
+          open: (id) => mixer.open(id),
+          openWeb,
+          urlOf,
+          pick,
+          upload,
+          problem: (error, what) => problem(error, what, true),
+          saveNow: () => soon(true),
+          fonts: () => ({ headings: fontOf('headings'), text: fontOf('text') }),
+          setFont,
+        },
+      });
+      drawFonts();
+      mixer.onChange(seenNow);
+    },
+    (error) => problem(error, 'Its page couldn’t be loaded'),
+  );
+</script>
+</body>
+</html>

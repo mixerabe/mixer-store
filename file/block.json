@@ -3,10 +3,10 @@
   "name": "File",
   "icon": "📄",
   "key": "file",
-  "api": 3,
-  "version": 5,
+  "api": 4,
+  "version": 6,
   "names": true,
-  "takes": ["files"],
+  "description": "Holds files (PDFs, pictures, anything) and shows each, big or small.",
   "options": {
     "holds": { "of": { "text": "Text", "pdf": "PDFs", "image": "Pictures", "audio": "Audio", "video": "Video", "other": "Other files" }, "many": true }
   }

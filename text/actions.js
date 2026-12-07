@@ -36,14 +36,13 @@ const UNDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const uncomment = (text) => text.replace(/(`+)[^`][\s\S]*?\1|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?-->/g, (found, ticks) => (ticks ? found : ''));
 
 /**
- * The name a text gives, as its view gives it: its front matter's title, or its first line of words (not code, a rule,
- * or a table's line), without Markdown's marks, at most 60 characters, cut between words; with no words, ''.
+ * The name a text gives, as its view gives it: its first line of words (not front matter, code, a rule, or a table's
+ * line), without Markdown's marks, at most 60 characters, cut between words; with no words, ''.
  */
 export function titleOf(text) {
   let lines = text.replace(/\r\n?/g, '\n').split('\n');
   const end = lines[0].trim() === '---' ? lines.indexOf('---', 1) : -1;
-  const titled = end > 0 && lines.slice(1, end).map((line) => /^title:\s*(.+)$/i.exec(line)?.[1]).find(Boolean);
-  if (end > 0) lines = titled ? [titled.replace(/^(["'])(.*)\1$/, '$2')] : lines.slice(end + 1);
+  if (end > 0) lines = lines.slice(end + 1);
   let fenced = false;
   const prose = uncomment(lines.filter((line) => (FENCE.test(line) ? ((fenced = !fenced), false) : !fenced)).join('\n')).split('\n');
   const CALLOUT = /^\[![\w-]+\][+-]?\s*/;
@@ -61,9 +60,9 @@ const MENTION = /mixer:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
  * The links a text makes, by name, each a list of the ids of the objects under it, each once, in the order they're
  * mentioned: every object it mentions (`[words](mixer://<id>)`, `<mixer://<id>>`, or `mixer://<id>` written out; never
  * in code, fenced or between backticks), under Mentioned in; or, mentioned in a line saying a field first, as Obsidian's
- * Dataview writes one (`Evidence:: [The study](mixer://…)`, a list's item or a quote too), under that field; or, in its
- * front matter, under the name its line gives (`Evidence: …`). A link may be named anything, `__proto__` too. A mix's
- * address is no mention: linking to it, it's left out.
+ * Dataview writes one (`Evidence:: [The study](mixer://…)`, a list's item or a quote too), under that field. Front
+ * matter is lines as any are. A link may be named anything, `__proto__` too. A mix's address is no mention: linking to
+ * it, it's left out.
  */
 export function linksOf(text) {
   const found = Object.create(null);
@@ -74,14 +73,8 @@ export function linksOf(text) {
     }
   };
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const front = lines[0]?.trim() === '---' ? lines.indexOf('---', 1) : -1;
   let fence = null;
-  for (const [i, line] of lines.entries()) {
-    if (i <= front) {
-      const field = i > 0 && i < front ? /^([^:#\s][^:]{0,59}?):\s/.exec(line) : null;
-      if (field) add(field[1].trim(), line.slice(field[0].length));
-      continue;
-    }
+  for (const line of lines) {
     const marks = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
       if (marks && marks[0] === fence[0] && marks.length >= fence.length) fence = null;

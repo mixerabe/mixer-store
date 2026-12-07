@@ -10,7 +10,7 @@ Files dropped on it (big or small), or chosen, are put in it after those it hold
 
 Its option `holds` is what its object's type has it hold, one or more of `text` (Markdown and plain text), `pdf`, `image`, `audio`, `video`, and `other`; all of them when the type says none.
 
-Its code (`actions.js`): `check` refuses data that names its files otherwise than as a list, each once (or as the one `file` of before, never with `files`), and a file of a kind it doesn't hold, anywhere in the list, so nothing, Claude included, puts a PDF among a memory's photos. `take` makes its block of files captured into the Inbox (`"takes": ["files"]`), as an object is made of them: it holds them, in their order, and its object is named after the first, as one put in it names it.
+Its code (`actions.js`): `check` refuses data that names its files otherwise than as a list, each once (or as the one `file` of before, never with `files`), and a file of a kind it doesn't hold, anywhere in the list, so nothing, Claude included, puts a PDF among a memory's photos.
 
 It names its object (`"names": true`): while the object is Untitled, after the first file put in it, when it's its object's center.
 

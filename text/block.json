@@ -4,7 +4,7 @@
   "icon": "📝",
   "key": "text",
   "api": 3,
-  "version": 2,
+  "version": 3,
   "names": true,
   "takes": ["text"],
   "actions": ["fileChanged"]

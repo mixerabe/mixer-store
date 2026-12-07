@@ -3,10 +3,10 @@
   "name": "Media",
   "icon": "🎬",
   "key": "media",
-  "api": 3,
-  "version": 1,
+  "api": 4,
+  "version": 2,
   "names": true,
-  "takes": ["files"],
+  "description": "Plays one video or audio.",
   "options": {
     "holds": { "of": { "video": "Video", "audio": "Audio" }, "many": true }
   }

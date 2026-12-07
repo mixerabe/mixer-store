@@ -30,18 +30,6 @@ function refusal(name, type, options) {
   return `It plays ${said} alone, and ${name} is ${SAID[kind]}`;
 }
 
-/**
- * Makes its block of what's captured into the Inbox (`files`): one video or audio, which it holds, its object named
- * after it. Anything else (more than one file, or one it doesn't play) it passes on, saying why.
- */
-export function take({ files }, { options }) {
-  if (files.length !== 1) throw new Error(`It plays one file, and ${files.length} are captured`);
-  const [one] = files;
-  const why = refusal(one.name, one.type, options);
-  if (why) throw new Error(why);
-  return { data: { file: { $file: one.name } }, name: one.name.replace(/\.[^.]+$/, '') || one.name };
-}
-
 /** Whether it may hold what it's to: one file, of a kind its object's type has it hold, or none. */
 export function check(data, { files, options }) {
   const name = nameOf(data);

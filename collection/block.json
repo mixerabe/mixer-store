@@ -3,8 +3,9 @@
   "name": "Collection",
   "icon": "🗂️",
   "key": "collection",
-  "api": 1,
-  "version": 4,
+  "api": 4,
+  "version": 5,
+  "description": "Shows the objects a query finds, as rows, tiles, or a board.",
   "options": {
     "types": { "many": true },
     "where": { "many": true },

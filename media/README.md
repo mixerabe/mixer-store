@@ -10,7 +10,7 @@ One dropped on it (big or small), or chosen, is put in it in place of what it he
 
 Its option `holds` is what its object's type has it hold, `video`, `audio`, or both; both when the type says none.
 
-Its code (`actions.js`): `check` refuses data that names its media otherwise than as one `file`, and a file of a kind it doesn't hold. `take` makes its block of a file captured into the Inbox (`"takes": ["files"]`), as an object is made of it, when what's captured is one video or audio it holds: it holds it, and its object is named after it. Anything else, more than one file or one it doesn't play, it passes on, to the next block that takes files (a File).
+Its code (`actions.js`): `check` refuses data that names its media otherwise than as one `file`, and a file of a kind it doesn't hold.
 
 It names its object (`"names": true`): while the object is Untitled, after the one put in it, when it's its object's center.
 

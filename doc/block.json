@@ -1,0 +1,15 @@
+{
+  "id": "6ffa7fdc-959c-4e2c-9e19-59239b2ba76a",
+  "name": "Doc",
+  "icon": "📃",
+  "key": "doc",
+  "api": 5,
+  "version": 2,
+  "names": true,
+  "description": "A page of blocks: headings, lists, checklists, tables, callouts, code, dates, pictures, and videos.",
+  "options": {
+    "headings": { "of": { "sans": "Sans", "serif": "Serif", "mono": "Mono", "arial": "Arial", "courier-new": "Courier New", "georgia": "Georgia", "helvetica": "Helvetica", "times-new-roman": "Times New Roman", "verdana": "Verdana" }, "default": "serif" },
+    "text": { "of": { "sans": "Sans", "serif": "Serif", "mono": "Mono", "arial": "Arial", "courier-new": "Courier New", "georgia": "Georgia", "helvetica": "Helvetica", "times-new-roman": "Times New Roman", "verdana": "Verdana" } }
+  },
+  "actions": ["fileChanged"]
+}

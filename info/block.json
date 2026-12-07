@@ -3,7 +3,9 @@
   "name": "Info",
   "icon": "ℹ️",
   "key": "info",
-  "api": 1,
-  "version": 2,
+  "api": 4,
+  "version": 3,
+  "description": "Says what an object is, and how agents work on it.",
+  "center": false,
   "actions": ["write"]
 }
